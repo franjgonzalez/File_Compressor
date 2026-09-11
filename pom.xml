@@ -12,7 +12,7 @@
     <artifactId>File_Compressor</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>File_Compressor</name>
-    <description>File_Compressor</description>
+    <description>API y UI para empaquetar archivos subidos en un ZIP y descargarlo</description>
     <url/>
     <licenses>
         <license/>

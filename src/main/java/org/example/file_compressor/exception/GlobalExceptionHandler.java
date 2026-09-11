@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
+/**
+ * Convierte excepciones de negocio y de multipart en JSON {@code { "error": "..." }}.
+ * Sin esto, Spring devolvería HTML o un cuerpo vacío en varios 400.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 

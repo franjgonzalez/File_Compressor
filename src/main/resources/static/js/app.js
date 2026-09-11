@@ -1,5 +1,13 @@
+/**
+ * Cliente de la UI. Habla con el mismo origen: POST /api/files/compress y GET /api/files/{id}.
+ *
+ * Los topes MAX_FILE / MAX_TOTAL deben coincidir con application.properties.
+ * Se validan aquí para avisar antes de enviar; el servidor vuelve a validar.
+ */
 (() => {
+  /** @const {number} 10 MB — mismo valor que spring.servlet.multipart.max-file-size */
   const MAX_FILE = 10 * 1024 * 1024;
+  /** @const {number} 50 MB — mismo valor que spring.servlet.multipart.max-request-size */
   const MAX_TOTAL = 50 * 1024 * 1024;
 
   const picker = document.getElementById("picker");
@@ -45,6 +53,10 @@
     errorBox.textContent = message;
   }
 
+  /**
+   * Pinta la lista y habilita o no el botón de comprimir.
+   * Los nombres se asignan con textContent (no innerHTML) para no interpretar HTML del fichero.
+   */
   function render() {
     list.replaceChildren();
     files.forEach((file, index) => {
@@ -105,6 +117,7 @@
 
   picker.addEventListener("change", () => {
     addFiles(picker.files);
+    // Permite volver a elegir el mismo fichero en una segunda selección.
     picker.value = "";
   });
 
@@ -140,6 +153,7 @@
     }
 
     const body = new FormData();
+    // El API espera el campo "files" (mismo nombre en FileController).
     files.forEach((file) => body.append("files", file, file.name));
 
     compressing = true;

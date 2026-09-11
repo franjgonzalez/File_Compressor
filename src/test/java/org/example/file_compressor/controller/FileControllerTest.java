@@ -29,6 +29,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Pruebas de extremo a extremo del API y de que la UI se sirve en {@code /}.
+ * <p>
+ * El almacenamiento apunta a un {@link TempDir} para no escribir en {@code ./storage}
+ * ni interferir entre ejecuciones.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 class FileControllerTest {

@@ -1,3 +1,7 @@
+/*
+ * Estilos de la UI. Tokens en :root; cambia color o espacio ahí, no en cada regla.
+ * La escala de --space-* es de 0.25rem (4px) para mantener ritmo consistente.
+ */
 :root {
   --text-primary: #161616;
   --text-muted: #4d4d4d;
