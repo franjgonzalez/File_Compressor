@@ -1,5 +1,6 @@
 package org.example.file_compressor.controller;
 
+import org.example.file_compressor.dto.ArchiveContentsResponse;
 import org.example.file_compressor.dto.ArchiveListResponse;
 import org.example.file_compressor.dto.CompressResponse;
 import org.example.file_compressor.service.CompressionService;
@@ -18,14 +19,17 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
 /**
- * API REST de compresión, listado, descarga y borrado.
+ * API REST bajo {@code /api/files}.
  * <p>
- * No valida ni escribe en disco: delega en los servicios para no duplicar
- * reglas de negocio si mañana hay otro cliente además de la UI.
+ * {@code GET /{id}/entries} y {@code GET /{id}} conviven porque Spring distingue
+ * el segmento literal {@code entries}. Un id que no sea UUID lo rechaza el almacenamiento
+ * con 404, no un 400, para no filtrar el formato interno.
  */
 @RestController
 @RequestMapping("/api/files")
@@ -55,27 +59,39 @@ public class FileController {
      * {@code required = false} para que una petición sin partes llegue al servicio
      * (y al JSON de error) en lugar de un 400 genérico de Spring.
      *
-     * @param files archivos a incluir; puede ser {@code null} o vacío
+     * @param files    archivos a incluir; puede ser {@code null} o vacío
+     * @param filename nombre de descarga opcional; si falta se usa {@code id.zip}
      * @return 201 con {@link CompressResponse} y cabecera {@code Location}
      */
     @PostMapping(path = "/compress", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CompressResponse> compress(
-            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
-        CompressResponse body = compressionService.compress(files);
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @RequestParam(value = "filename", required = false) String filename) {
+        CompressResponse body = compressionService.compress(files, filename);
         return ResponseEntity.created(URI.create("/api/files/" + body.id())).body(body);
     }
 
     /**
+     * Ficheros que contiene el ZIP. 404 si no existe; 410 si caducó.
+     */
+    @GetMapping("/{id}/entries")
+    public ArchiveContentsResponse entries(@PathVariable String id) {
+        return compressionService.listEntries(id);
+    }
+
+    /**
      * Descarga el ZIP. 404 si no existe; 410 si caducó.
+     * {@code Content-Disposition} usa el nombre de descarga, no el UUID del disco.
      */
     @GetMapping("/{id}")
     public ResponseEntity<FileSystemResource> download(@PathVariable String id) {
-        Path path = storageService.requireZip(id);
+        StorageService.ActiveArchive archive = storageService.requireActive(id);
+        Path path = archive.path();
         FileSystemResource resource = new FileSystemResource(path);
         return ResponseEntity.ok()
                 .contentType(ZIP)
                 .contentLength(path.toFile().length())
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + path.getFileName() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(archive.metadata().filename()))
                 .body(resource);
     }
 
@@ -86,5 +102,16 @@ public class FileController {
     public ResponseEntity<Void> delete(@PathVariable String id) {
         storageService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * {@code filename} (ASCII) más {@code filename*} (RFC 5987) para que el navegador
+     * conserve letras no ASCII. El {@code +} de {@code URLEncoder} se cambia a {@code %20}:
+     * en este header el más no es un espacio.
+     */
+    static String contentDisposition(String filename) {
+        String ascii = filename.replaceAll("[^\\x20-\\x7E]", "_");
+        String encoded = URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20");
+        return "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encoded;
     }
 }

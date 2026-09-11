@@ -10,8 +10,9 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
 /**
- * Convierte excepciones de negocio y de multipart en JSON {@code { "error": "..." }}.
- * Sin esto, Spring devolvería HTML o un cuerpo vacío en varios 400.
+ * Convierte excepciones de dominio y de multipart en JSON con un único campo {@code error}.
+ * Sin este consejo, Spring devolvería HTML o un cuerpo vacío en 400/413.
+ * Los mensajes están en español: los consume la UI y los clientes HTTP por igual.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {

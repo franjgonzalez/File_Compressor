@@ -8,9 +8,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import java.time.Clock;
 
 /**
- * Arranque de la aplicación. No contiene lógica de negocio: esa vive en
- * {@link org.example.file_compressor.service.CompressionService} y
- * {@link org.example.file_compressor.service.StorageService}.
+ * Arranque de Spring Boot. La lógica vive en los servicios, no aquí.
+ * {@link EnableScheduling} activa {@code ExpiredArchiveCleanupJob}; los tests
+ * lo apagan con {@code spring.task.scheduling.enabled=false}.
  */
 @SpringBootApplication
 @EnableScheduling
@@ -21,7 +21,8 @@ public class FileCompressorApplication {
     }
 
     /**
-     * Reloj UTC inyectable para calcular caducidad y para tests deterministas.
+     * Reloj UTC compartido. Inyectable para calcular {@code expiresAt} y, si hace falta,
+     * sustituirlo en pruebas sin tocar el reloj del sistema.
      */
     @Bean
     Clock clock() {

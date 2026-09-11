@@ -1,9 +1,28 @@
-HELP.md
+# Artefactos de build y runtime. No versionar salida ni ficheros de usuario.
 target/
 storage/
+
+# Plantilla de Spring Initializr; la documentación del producto es README.md.
+HELP.md
+
+# El wrapper descarga el JAR en el primer uso (ver .mvn/wrapper/maven-wrapper.properties).
 .mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+
+# Volcados y logs
+*.log
+hs_err_pid*
+replay_pid*
+
+# Sistema
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
 
 ### STS ###
 .apt_generated
@@ -30,5 +49,7 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### VS Code ###
+### VS Code / Cursor ###
 .vscode/
+*.swp
+*~

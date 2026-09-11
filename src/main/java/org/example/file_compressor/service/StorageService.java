@@ -22,11 +22,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Persistencia en disco local. Cada archivo es el par {@code {uuid}.zip} + {@code {uuid}.json}.
- * El JSON es el inventario (tamaño, fechas); no hay base de datos.
+ * Disco local. Cada archivo es el par {@code uuid.zip} + {@code uuid.json}.
+ * El JSON es el inventario (tamaño, fechas, nombre de descarga); no hay base de datos.
  * <p>
- * El sidecar se escribe a mano: el esquema es fijo y los valores (UUID, Instant ISO-8601)
- * no requieren escape. Evita acoplar el disco a Jackson 3 (no visible en compile de Boot 4).
+ * El sidecar se formatea a mano. UUID, enteros e Instant ISO-8601 no necesitan escape.
+ * El nombre de descarga está acotado en {@code CompressionService} para no meter
+ * comillas ni barras en el JSON. Jackson 3 se queda en HTTP: un cambio de mapper
+ * no debe reescribir el inventario.
  */
 @Service
 public class StorageService {
@@ -37,6 +39,10 @@ public class StorageService {
     private final Duration ttl;
     private final Clock clock;
 
+    /**
+     * {@code directory} y {@code ttl} admiten los formatos de Spring Boot
+     * ({@code ./storage}, {@code 24h}). El directorio se crea al arrancar.
+     */
     public StorageService(
             @Value("${app.storage.directory:./storage}") String directory,
             @Value("${app.storage.ttl:24h}") Duration ttl,
@@ -52,8 +58,8 @@ public class StorageService {
     }
 
     /**
-     * Reserva un nuevo ZIP (aún vacío) con id aleatorio. El llamador escribe el contenido
-     * y luego {@link #complete(StoredZip)}.
+     * Reserva un ZIP vacío identificado por UUID. El llamador escribe los bytes
+     * y cierra con {@link #complete(StoredZip, String)}.
      */
     public StoredZip newZip() {
         String id = UUID.randomUUID().toString();
@@ -62,13 +68,14 @@ public class StorageService {
 
     /**
      * Escribe el JSON de metadatos una vez el ZIP está en disco y calcula la caducidad.
+     * {@code filename} es el nombre de descarga; en disco el fichero sigue siendo {@code id.zip}.
      */
-    public CompressResponse complete(StoredZip stored) {
+    public CompressResponse complete(StoredZip stored, String filename) {
         try {
             Instant createdAt = Instant.now(clock);
             CompressResponse metadata = new CompressResponse(
                     stored.id(),
-                    stored.path().getFileName().toString(),
+                    filename,
                     Files.size(stored.path()),
                     createdAt,
                     createdAt.plus(ttl));
@@ -80,9 +87,10 @@ public class StorageService {
     }
 
     /**
-     * ZIP vigente listo para descargar. Caducado → 410; ausente → 404.
+     * ZIP vigente y su metadato. Caducado → 410; ausente o JSON ilegible → 404.
+     * Usar este método (no abrir el {@code .zip} a ciegas) para respetar el TTL.
      */
-    public Path requireZip(String id) {
+    public ActiveArchive requireActive(String id) {
         CompressResponse metadata = requireMetadata(id);
         if (!isActive(metadata)) {
             throw new ArchiveExpiredException(id);
@@ -91,11 +99,12 @@ public class StorageService {
         if (!Files.isRegularFile(path)) {
             throw new ArchiveNotFoundException(id);
         }
-        return path;
+        return new ActiveArchive(metadata, path);
     }
 
     /**
-     * ZIP aún no caducados, más recientes primero. Omite JSON corrupto o sin fichero .zip.
+     * ZIP aún no caducados, más recientes primero.
+     * Omite JSON corrupto y entradas sin el {@code .zip} compañero.
      */
     public List<CompressResponse> listActive() {
         try (Stream<Path> stream = Files.list(directory)) {
@@ -113,7 +122,8 @@ public class StorageService {
     }
 
     /**
-     * Borra ZIP y metadatos. Permite borrar también los ya caducados.
+     * Borra ZIP y metadatos, incluidos los ya caducados (el listado no los muestra,
+     * pero DELETE sigue siendo válido para vaciar disco a mano).
      */
     public void delete(String id) {
         String parsed = parseId(id);
@@ -162,6 +172,7 @@ public class StorageService {
     }
 
     private void writeMetadata(CompressResponse metadata) throws IOException {
+        // Sin escape: id y fechas son ISO/UUID; filename ya pasó el alfabeto seguro.
         String json = """
                 {"id":"%s","filename":"%s","sizeBytes":%d,"createdAt":"%s","expiresAt":"%s"}
                 """.formatted(
@@ -214,10 +225,18 @@ public class StorageService {
         return matcher.group(1);
     }
 
+    /**
+     * Vigente solo si ahora es estrictamente anterior a {@code expiresAt}.
+     * En el instante exacto de caducidad el archivo ya no es descargable.
+     */
     private boolean isActive(CompressResponse metadata) {
         return Instant.now(clock).isBefore(metadata.expiresAt());
     }
 
+    /**
+     * Un id que no es UUID se trata como «no encontrado»: no se revela el formato
+     * interno ni se distingue un 400 de un 404.
+     */
     private String parseId(String id) {
         try {
             return UUID.fromString(id).toString();
@@ -234,6 +253,10 @@ public class StorageService {
         return contained(directory.resolve(id + ".json").normalize(), id);
     }
 
+    /**
+     * Impide que un id malicioso resuelva fuera de {@code directory}
+     * ({@code ..} u otras normalizaciones).
+     */
     private Path contained(Path path, String id) {
         if (!path.startsWith(directory)) {
             throw new ArchiveNotFoundException(id);
@@ -241,6 +264,11 @@ public class StorageService {
         return path;
     }
 
+    /** Reserva de disco: el ZIP aún no tiene metadatos. */
     public record StoredZip(String id, Path path) {
+    }
+
+    /** ZIP vigente listo para leer o descargar. */
+    public record ActiveArchive(CompressResponse metadata, Path path) {
     }
 }

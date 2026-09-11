@@ -3,13 +3,13 @@ package org.example.file_compressor.dto;
 import java.time.Instant;
 
 /**
- * Metadatos de un ZIP: respuesta de compress, de listado y fichero {@code {id}.json} en disco.
+ * Metadatos de un ZIP: respuesta de compress, elemento de listado y esquema del sidecar en disco.
  *
- * @param id         UUID del archivo
- * @param filename   nombre de descarga
- * @param sizeBytes  tamaño del ZIP
+ * @param id         UUID; clave de descarga, contenido y borrado
+ * @param filename   nombre que verá el usuario al descargar; en disco el fichero es {@code id.zip}
+ * @param sizeBytes  tamaño del ZIP en disco
  * @param createdAt  instante de creación (UTC)
- * @param expiresAt  a partir de este instante el ZIP deja de ser descargable
+ * @param expiresAt  a partir de este instante el ZIP deja de ser descargable (410)
  */
 public record CompressResponse(
         String id,

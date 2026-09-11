@@ -12,7 +12,8 @@ import java.nio.file.Path;
  * Humo: el contexto de Spring arranca con los beans reales.
  * Los casos de negocio están en {@link org.example.file_compressor.controller.FileControllerTest}.
  * <p>
- * El directorio de almacenamiento se sustituye para no escribir en {@code ./storage}.
+ * Mismo aislamiento que el test HTTP: directorio temporal y sin scheduling,
+ * porque este contexto también crea {@code StorageService} y el job de limpieza.
  */
 @SpringBootTest
 class FileCompressorApplicationTests {

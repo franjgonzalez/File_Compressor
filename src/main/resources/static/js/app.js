@@ -1,15 +1,20 @@
 /**
- * Cliente de la UI: comprimir (POST /api/files/compress), listar (GET /api/files),
- * descargar (GET /api/files/{id}) y borrar (DELETE /api/files/{id}).
+ * Cliente de la interfaz. Habla solo con /api/files; no hay estado en el servidor
+ * más allá de los ZIP en disco.
  *
- * Los topes MAX_FILE / MAX_TOTAL deben coincidir con application.properties.
- * Se validan aquí para avisar antes de enviar; el servidor vuelve a validar.
+ * MAX_FILE / MAX_TOTAL deben coincidir con spring.servlet.multipart.* en
+ * application.properties. Aquí se avisa antes de enviar; el servidor valida otra vez.
+ *
+ * Los nombres de fichero se pintan con textContent (nunca innerHTML) para no
+ * interpretar HTML del nombre. zipNameTouched evita pisar un nombre que el
+ * usuario ya ha editado cuando se añaden o quitan archivos.
  */
 (() => {
   /** @const {number} 10 MB — mismo valor que spring.servlet.multipart.max-file-size */
   const MAX_FILE = 10 * 1024 * 1024;
   /** @const {number} 50 MB — mismo valor que spring.servlet.multipart.max-request-size */
   const MAX_TOTAL = 50 * 1024 * 1024;
+  const DEFAULT_ZIP_NAME = "archivo.zip";
 
   const picker = document.getElementById("picker");
   const drop = document.getElementById("drop");
@@ -20,6 +25,7 @@
   const compressBtn = document.getElementById("compress-btn");
   const clearBtn = document.getElementById("clear-btn");
   const job = document.getElementById("job");
+  const zipName = document.getElementById("zip-name");
   const archiveList = document.getElementById("archive-list");
   const archivesStatus = document.getElementById("archives-status");
   const archivesError = document.getElementById("archives-error");
@@ -27,6 +33,7 @@
   /** @type {File[]} */
   let files = [];
   let compressing = false;
+  let zipNameTouched = false;
 
   function formatBytes(bytes) {
     if (bytes < 1024) {
@@ -56,7 +63,7 @@
   }
 
   /**
-   * Carga GET /api/files y pinta ZIP vigentes con descarga y borrado.
+   * Carga GET /api/files y pinta ZIP vigentes con contenido, descarga y borrado.
    */
   async function loadArchives() {
     try {
@@ -74,19 +81,26 @@
 
   function renderArchives(items) {
     archiveList.replaceChildren();
-    const empty = items.length === 0;
-    archivesStatus.hidden = !empty;
-    archivesStatus.textContent = empty
+    const emptyList = items.length === 0;
+    archivesStatus.hidden = !emptyList;
+    archivesStatus.textContent = emptyList
       ? "Todavía no hay archivos comprimidos."
       : "";
     items.forEach((item) => {
       const row = document.createElement("li");
+      const head = document.createElement("div");
+      head.className = "archive-row";
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = item.filename;
       const meta = document.createElement("span");
       meta.className = "size";
       meta.textContent = `${formatBytes(item.sizeBytes)} · caduca ${formatWhen(item.expiresAt)}`;
+      const contents = document.createElement("button");
+      contents.type = "button";
+      contents.textContent = "Contenido";
+      contents.setAttribute("aria-expanded", "false");
+      contents.setAttribute("aria-label", `Ver contenido de ${item.filename}`);
       const download = document.createElement("a");
       download.href = `/api/files/${item.id}`;
       download.setAttribute("download", item.filename);
@@ -96,9 +110,53 @@
       remove.textContent = "Borrar";
       remove.setAttribute("aria-label", `Borrar ${item.filename}`);
       remove.addEventListener("click", () => deleteArchive(item.id));
-      row.append(name, meta, download, remove);
+      const entries = document.createElement("ul");
+      entries.className = "entry-list";
+      entries.hidden = true;
+      contents.addEventListener("click", () => toggleEntries(item.id, contents, entries));
+      head.append(name, meta, contents, download, remove);
+      row.append(head, entries);
       archiveList.append(row);
     });
+  }
+
+  async function toggleEntries(id, button, listEl) {
+    if (!listEl.hidden) {
+      listEl.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      return;
+    }
+    setArchivesError("");
+    try {
+      const response = await fetch(`/api/files/${id}/entries`);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || "No se pudo leer el contenido del ZIP.");
+      }
+      listEl.replaceChildren();
+      const entries = payload.entries || [];
+      if (entries.length === 0) {
+        const emptyRow = document.createElement("li");
+        emptyRow.textContent = "Este ZIP no contiene ficheros.";
+        listEl.append(emptyRow);
+      } else {
+        entries.forEach((entry) => {
+          const row = document.createElement("li");
+          const name = document.createElement("span");
+          name.className = "name";
+          name.textContent = entry.name;
+          const size = document.createElement("span");
+          size.className = "size";
+          size.textContent = formatBytes(entry.sizeBytes);
+          row.append(name, size);
+          listEl.append(row);
+        });
+      }
+      listEl.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+    } catch (error) {
+      setArchivesError(error.message);
+    }
   }
 
   async function deleteArchive(id) {
@@ -161,6 +219,29 @@
     listMeta.textContent = hasFiles
       ? `${count} archivo${count === 1 ? "" : "s"} · ${formatBytes(totalBytes())}`
       : "Ningún archivo todavía";
+    syncZipName();
+  }
+
+  function suggestedZipName() {
+    if (files.length === 1) {
+      const original = files[0].name;
+      const dot = original.lastIndexOf(".");
+      const stem = (dot > 0 ? original.slice(0, dot) : original)
+        .replace(/[^\p{L}\p{N} ._\-]/gu, "")
+        .replace(/ +/g, " ")
+        .trim();
+      return `${stem || "archivo"}.zip`;
+    }
+    if (files.length > 1) {
+      return "archivos.zip";
+    }
+    return DEFAULT_ZIP_NAME;
+  }
+
+  function syncZipName() {
+    if (!zipNameTouched) {
+      zipName.value = suggestedZipName();
+    }
   }
 
   function addFiles(fileList) {
@@ -188,6 +269,10 @@
     render();
   }
 
+  zipName.addEventListener("input", () => {
+    zipNameTouched = true;
+  });
+
   picker.addEventListener("change", () => {
     addFiles(picker.files);
     // Permite volver a elegir el mismo fichero en una segunda selección.
@@ -214,6 +299,7 @@
 
   clearBtn.addEventListener("click", () => {
     files = [];
+    zipNameTouched = false;
     setError("");
     render();
   });
@@ -228,6 +314,10 @@
     const body = new FormData();
     // El API espera el campo "files" (mismo nombre en FileController).
     files.forEach((file) => body.append("files", file, file.name));
+    const name = zipName.value.trim();
+    if (name) {
+      body.append("filename", name);
+    }
 
     compressing = true;
     compressBtn.disabled = true;
@@ -247,6 +337,7 @@
       }
 
       files = [];
+      zipNameTouched = false;
       render();
       await loadArchives();
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

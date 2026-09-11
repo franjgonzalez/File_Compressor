@@ -1,5 +1,7 @@
 package org.example.file_compressor.service;
 
+import org.example.file_compressor.dto.ArchiveContentsResponse;
+import org.example.file_compressor.dto.ArchiveEntry;
 import org.example.file_compressor.dto.CompressResponse;
 import org.example.file_compressor.exception.InvalidUploadException;
 import org.springframework.stereotype.Service;
@@ -11,21 +13,36 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Crea el ZIP a partir de los {@link MultipartFile} recibidos.
+ * Formato ZIP: validación de la subida, escritura y lectura de entradas.
  * <p>
- * Invariantes: al menos un archivo, ninguno vacío, nombres de entrada seguros
- * (solo el nombre de fichero, sin rutas). El tamaño máximo lo aplica Spring
- * vía {@code spring.servlet.multipart.*}; aquí no se duplica.
+ * No elige la ruta en disco ni la caducidad: reserva un {@code StoredZip} y llama a
+ * {@code complete} cuando el archivo está íntegro. Si falla a mitad, borra el par
+ * zip/json para no dejar basura.
+ * <p>
+ * Los topes de tamaño los aplica Spring ({@code spring.servlet.multipart.*});
+ * duplicarlos aquí desincronizaría API y configuración.
  */
 @Service
 public class CompressionService {
+
+    /**
+     * Letras, dígitos, espacio, punto, guion y guion bajo. Sin comillas ni barras:
+     * el sidecar JSON se escribe sin escape.
+     */
+    private static final Pattern DOWNLOAD_NAME = Pattern.compile("[\\p{L}\\p{N} ._\\-]+");
+    private static final int MAX_DOWNLOAD_STEM = 80;
 
     private final StorageService storageService;
 
@@ -36,11 +53,15 @@ public class CompressionService {
     /**
      * Valida, escribe el ZIP en disco y devuelve metadatos para la API.
      * Si la escritura falla, intenta borrar el fichero a medias.
+     *
+     * @param files    archivos a incluir
+     * @param filename nombre de descarga; vacío o nulo → {@code id.zip}
      */
-    public CompressResponse compress(List<MultipartFile> files) {
+    public CompressResponse compress(List<MultipartFile> files, String filename) {
         validate(files);
 
         StorageService.StoredZip stored = storageService.newZip();
+        String downloadName = downloadFilename(filename, stored.id());
         try (OutputStream output = Files.newOutputStream(stored.path());
              ZipOutputStream zip = new ZipOutputStream(output)) {
             Set<String> usedNames = new HashSet<>();
@@ -58,11 +79,33 @@ public class CompressionService {
         }
 
         try {
-            return storageService.complete(stored);
+            return storageService.complete(stored, downloadName);
         } catch (RuntimeException ex) {
             storageService.deleteQuietly(stored.id());
             throw ex;
         }
+    }
+
+    /**
+     * Entradas del ZIP vigente. 404 / 410 las lanza el almacenamiento.
+     */
+    public ArchiveContentsResponse listEntries(String id) {
+        StorageService.ActiveArchive archive = storageService.requireActive(id);
+        List<ArchiveEntry> entries = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(archive.path().toFile())) {
+            Enumeration<? extends ZipEntry> enumeration = zip.entries();
+            while (enumeration.hasMoreElements()) {
+                ZipEntry entry = enumeration.nextElement();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                long size = entry.getSize();
+                entries.add(new ArchiveEntry(entry.getName(), size < 0 ? 0 : size));
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException("No se pudo leer el contenido del ZIP.", ex);
+        }
+        return new ArchiveContentsResponse(archive.metadata().id(), archive.metadata().filename(), entries);
     }
 
     private void validate(List<MultipartFile> files) {
@@ -75,6 +118,32 @@ public class CompressionService {
             }
             zipEntryName(file);
         }
+    }
+
+    /**
+     * Nombre de descarga. En disco el ZIP sigue siendo {@code id.zip}.
+     * El alfabeto evita romper el sidecar JSON y la cabecera Content-Disposition.
+     */
+    static String downloadFilename(String requested, String id) {
+        if (requested == null || requested.isBlank()) {
+            return id + ".zip";
+        }
+        String name = requested.trim().replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) {
+            name = name.substring(slash + 1).trim();
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".zip")) {
+            name = name.substring(0, name.length() - 4).trim();
+        }
+        if (name.isBlank() || ".".equals(name) || "..".equals(name)
+                || name.length() > MAX_DOWNLOAD_STEM
+                || !DOWNLOAD_NAME.matcher(name).matches()) {
+            throw new InvalidUploadException(
+                    "El nombre del ZIP solo puede contener letras, números, espacios, puntos y guiones.");
+        }
+        return name + ".zip";
     }
 
     /**

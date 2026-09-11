@@ -1,6 +1,7 @@
 /*
- * Estilos de la UI. Tokens en :root; cambia color o espacio ahí, no en cada regla.
- * La escala de --space-* es de 0.25rem (4px) para mantener ritmo consistente.
+ * Estilos de la interfaz. Los colores y el ritmo espacial están en :root;
+ * un cambio visual debería tocar el token, no cada regla.
+ * --space-* parte de 0.25rem (4px).
  */
 :root {
   --text-primary: #161616;
@@ -205,7 +206,8 @@ h3 {
 .empty[hidden],
 .error[hidden],
 .panel[hidden],
-.btn[hidden] {
+.btn[hidden],
+.entry-list[hidden] {
   display: none;
 }
 
@@ -287,12 +289,23 @@ h3 {
   padding: 0;
 }
 
-.archive-list li {
+.archive-list > li {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.archive-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border);
+}
+
+.archive-row .name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .archive-list a,
@@ -318,12 +331,67 @@ h3 {
   color: var(--focus);
 }
 
+.entry-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) 0 0 var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.entry-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.entry-list .name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry-list .size,
+.archive-row .size {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
 @media (min-width: 768px) {
-  .archive-list li {
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  .archive-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
     gap: var(--space-3);
     align-items: center;
   }
+}
+
+.name-field {
+  margin-top: var(--space-5);
+}
+
+.name-field label {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-weight: 700;
+}
+
+.name-field input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+}
+
+.name-field .hint {
+  margin: var(--space-2) 0 0;
 }
 
 .sr-only {

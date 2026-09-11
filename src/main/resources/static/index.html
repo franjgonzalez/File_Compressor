@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <!-- UI estática servida por Spring desde src/main/resources/static.
-       El formulario no hace POST clásico: app.js llama a POST /api/files/compress. -->
+  <!--
+    UI estática servida por Spring desde src/main/resources/static.
+    El formulario no hace POST nativo: app.js llama a POST /api/files/compress
+    y el resto de acciones (listar, contenido, borrar) van al mismo API.
+  -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compresor de archivos</title>
@@ -19,14 +22,14 @@
   <header class="header">
     <p class="eyebrow">Herramienta local</p>
     <h1>Compresor de archivos</h1>
-    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP. Puedes descargarlo, borrarlo o dejar que caduque a las 24 horas.</p>
+    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP con el nombre que elijas. Puedes ver su contenido, descargarlo, borrarlo o dejar que caduque a las 24 horas.</p>
   </header>
 
   <main id="main" class="main">
     <ol class="steps" aria-label="Cómo funciona">
-      <li>Elige los archivos</li>
+      <li>Elige los archivos y el nombre del ZIP</li>
       <li>Pulsa <strong>Comprimir a ZIP</strong></li>
-      <li>Descárgalo, bórralo o espera a que caduque (24 h)</li>
+      <li>Revisa el contenido, descárgalo, bórralo o espera a que caduque (24 h)</li>
     </ol>
 
     <form id="job" class="panel">
@@ -46,6 +49,12 @@
       <ul id="file-list" class="file-list" role="list"></ul>
       <p id="empty" class="empty" role="status">Añade al menos un archivo para poder comprimirlo.</p>
 
+      <div class="name-field">
+        <label for="zip-name">Nombre del ZIP</label>
+        <input id="zip-name" type="text" name="filename" value="archivo.zip" maxlength="84" spellcheck="false" autocomplete="off" aria-describedby="zip-name-hint">
+        <p id="zip-name-hint" class="hint">Letras, números, espacios, puntos y guiones. Se añade .zip si falta.</p>
+      </div>
+
       <p id="error" class="error" role="alert" hidden></p>
 
       <div class="actions">
@@ -58,7 +67,7 @@
 
     <section id="archives" class="panel">
       <h2>3. ZIP guardados</h2>
-      <p class="hint">Los archivos caducan a las 24 horas y se eliminan automáticamente. También puedes borrarlos antes.</p>
+      <p class="hint">Los archivos caducan a las 24 horas y se eliminan automáticamente. También puedes ver su contenido o borrarlos antes.</p>
       <p id="archives-status" class="empty" role="status">Todavía no hay archivos comprimidos.</p>
       <p id="archives-error" class="error" role="alert" hidden></p>
       <ul id="archive-list" class="archive-list" role="list"></ul>

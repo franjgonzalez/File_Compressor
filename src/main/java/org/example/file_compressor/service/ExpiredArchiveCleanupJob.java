@@ -4,8 +4,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Borra ZIP caducados. El intervalo es {@code app.storage.cleanup-interval}.
- * En tests se desactiva con {@code spring.task.scheduling.enabled=false}.
+ * Borra del disco los ZIP cuya caducidad ya pasó.
+ * El intervalo es {@code app.storage.cleanup-interval} (también como retraso inicial,
+ * para no barrer en el arranque de cada test o reinicio inmediato).
+ * En tests: {@code spring.task.scheduling.enabled=false}.
  */
 @Component
 public class ExpiredArchiveCleanupJob {

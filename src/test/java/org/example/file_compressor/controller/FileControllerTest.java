@@ -34,10 +34,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Pruebas de extremo a extremo del API y de que la UI se sirve en {@code /}.
+ * Pruebas HTTP del API y de que {@code /} sirve la UI.
  * <p>
- * El almacenamiento apunta a un {@link TempDir} para no escribir en {@code ./storage}
- * ni interferir entre ejecuciones. El directorio se vacía antes de cada test.
+ * {@link DynamicPropertySource} apunta el almacenamiento a un {@link TempDir} y
+ * desactiva el job de limpieza, para no tocar {@code ./storage} ni borrar
+ * caducados mientras corre Surefire. {@code emptyStorage} aísla cada método:
+ * el contexto de Spring se reutiliza y el directorio es el mismo para toda la clase.
+ * <p>
+ * En Spring Boot 4, {@code @AutoConfigureMockMvc} está en
+ * {@code org.springframework.boot.webmvc.test.autoconfigure}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -89,7 +94,9 @@ class FileControllerTest {
         byte[] zipBytes = mockMvc.perform(get("/api/files/" + id))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/zip"))
-                .andExpect(header().string("Content-Disposition", "attachment; filename=\"" + id + ".zip\""))
+                .andExpect(header().string(
+                        "Content-Disposition",
+                        org.hamcrest.Matchers.containsString("filename=\"" + id + ".zip\"")))
                 .andReturn()
                 .getResponse()
                 .getContentAsByteArray();
@@ -123,7 +130,78 @@ class FileControllerTest {
                 .andExpect(forwardedUrl("index.html"));
         mockMvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Compresor de archivos")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Compresor de archivos")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Nombre del ZIP")));
+    }
+
+    @Test
+    void compressUsesRequestedDownloadName() throws Exception {
+        MockMultipartFile notes = new MockMultipartFile(
+                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
+
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress")
+                        .file(notes)
+                        .param("filename", "informe"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.filename").value("informe.zip"))
+                .andReturn();
+
+        String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(get("/api/files/" + id))
+                .andExpect(status().isOk())
+                .andExpect(header().string(
+                        "Content-Disposition",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("filename=\"informe.zip\""),
+                                org.hamcrest.Matchers.containsString("filename*=UTF-8''informe.zip"))));
+    }
+
+    @Test
+    void compressRejectsUnsafeDownloadName() throws Exception {
+        MockMultipartFile notes = new MockMultipartFile(
+                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/files/compress")
+                        .file(notes)
+                        .param("filename", "in\"forme.zip"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("nombre del ZIP")));
+    }
+
+    @Test
+    void entriesListsPackedFiles() throws Exception {
+        MockMultipartFile notes = new MockMultipartFile(
+                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile data = new MockMultipartFile(
+                "files", "data.csv", "text/csv", "a,b".getBytes(StandardCharsets.UTF_8));
+
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(notes).file(data))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(get("/api/files/" + id + "/entries"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.entries[0].name").value("notes.txt"))
+                .andExpect(jsonPath("$.entries[0].sizeBytes").value(4))
+                .andExpect(jsonPath("$.entries[1].name").value("data.csv"))
+                .andExpect(jsonPath("$.entries[1].sizeBytes").value(3));
+    }
+
+    @Test
+    void entriesUnknownIdReturns404() throws Exception {
+        mockMvc.perform(get("/api/files/" + UUID.randomUUID() + "/entries"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void entriesExpiredArchiveReturns410() throws Exception {
+        String id = compressSample();
+        expire(id);
+
+        mockMvc.perform(get("/api/files/" + id + "/entries"))
+                .andExpect(status().isGone());
     }
 
     @Test
@@ -192,6 +270,10 @@ class FileControllerTest {
         return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
     }
 
+    /**
+     * Caduca un ZIP reescribiendo {@code expiresAt} en el sidecar.
+     * Evita esperar el TTL real o mockear el {@code Clock} en toda la clase.
+     */
     private void expire(String id) throws Exception {
         Path meta = tempDir.resolve(id + ".json");
         String json = Files.readString(meta);
