@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compresor de archivos</title>
+  <meta name="description" content="Sube uno o varios archivos, comprímelos en un ZIP y descárgalo.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23111111' width='32' height='32'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='11' font-weight='700' fill='%23ffffff'%3EZIP%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+
+  <header class="header">
+    <p class="eyebrow">Herramienta local</p>
+    <h1>Compresor de archivos</h1>
+    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP. Después puedes descargarlo.</p>
+  </header>
+
+  <main id="main" class="main">
+    <ol class="steps" aria-label="Cómo funciona">
+      <li>Elige los archivos</li>
+      <li>Pulsa <strong>Comprimir a ZIP</strong></li>
+      <li>Descarga el archivo generado</li>
+    </ol>
+
+    <form id="job" class="panel">
+      <h2>1. Archivos a comprimir</h2>
+      <p id="limits" class="hint">Máximo 10 MB por archivo y 50 MB en total. Los archivos vacíos no se aceptan.</p>
+
+      <label class="drop" for="picker" id="drop">
+        <input id="picker" class="sr-only" type="file" name="files" multiple aria-describedby="limits">
+        <span class="drop__title">Arrastra archivos aquí</span>
+        <span class="drop__hint">o haz clic para seleccionarlos desde el disco</span>
+      </label>
+
+      <div class="list-head">
+        <h3>Seleccionados</h3>
+        <p id="list-meta">Ningún archivo todavía</p>
+      </div>
+      <ul id="file-list" class="file-list" role="list"></ul>
+      <p id="empty" class="empty" role="status">Añade al menos un archivo para poder comprimirlo.</p>
+
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <div class="actions">
+        <button id="compress-btn" class="btn" type="submit" disabled>
+          2. Comprimir a ZIP
+        </button>
+        <button id="clear-btn" class="btn btn--ghost" type="button" hidden>Quitar todos</button>
+      </div>
+    </form>
+
+    <section id="result" class="panel panel--result" hidden aria-live="polite">
+      <h2>3. ZIP listo</h2>
+      <p class="result__lead">La compresión ha terminado. Descarga el archivo cuando quieras.</p>
+      <dl class="meta">
+        <div>
+          <dt>Nombre</dt>
+          <dd id="result-name"></dd>
+        </div>
+        <div>
+          <dt>Tamaño</dt>
+          <dd id="result-size"></dd>
+        </div>
+        <div>
+          <dt>Identificador</dt>
+          <dd id="result-id"></dd>
+        </div>
+      </dl>
+      <a id="download" class="btn btn--link" href="#">Descargar ZIP</a>
+    </section>
+  </main>
+  <script src="/js/app.js" defer></script>
+</body>
+</html>
