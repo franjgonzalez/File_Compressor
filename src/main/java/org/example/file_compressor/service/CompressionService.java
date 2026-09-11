@@ -58,10 +58,10 @@ public class CompressionService {
         }
 
         try {
-            return new CompressResponse(stored.id(), stored.path().getFileName().toString(), Files.size(stored.path()));
-        } catch (IOException ex) {
+            return storageService.complete(stored);
+        } catch (RuntimeException ex) {
             storageService.deleteQuietly(stored.id());
-            throw new UncheckedIOException("No se pudo leer el archivo comprimido.", ex);
+            throw ex;
         }
     }
 

@@ -19,14 +19,14 @@
   <header class="header">
     <p class="eyebrow">Herramienta local</p>
     <h1>Compresor de archivos</h1>
-    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP. Después puedes descargarlo.</p>
+    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP. Puedes descargarlo, borrarlo o dejar que caduque a las 24 horas.</p>
   </header>
 
   <main id="main" class="main">
     <ol class="steps" aria-label="Cómo funciona">
       <li>Elige los archivos</li>
       <li>Pulsa <strong>Comprimir a ZIP</strong></li>
-      <li>Descarga el archivo generado</li>
+      <li>Descárgalo, bórralo o espera a que caduque (24 h)</li>
     </ol>
 
     <form id="job" class="panel">
@@ -56,24 +56,12 @@
       </div>
     </form>
 
-    <section id="result" class="panel panel--result" hidden aria-live="polite">
-      <h2>3. ZIP listo</h2>
-      <p class="result__lead">La compresión ha terminado. Descarga el archivo cuando quieras.</p>
-      <dl class="meta">
-        <div>
-          <dt>Nombre</dt>
-          <dd id="result-name"></dd>
-        </div>
-        <div>
-          <dt>Tamaño</dt>
-          <dd id="result-size"></dd>
-        </div>
-        <div>
-          <dt>Identificador</dt>
-          <dd id="result-id"></dd>
-        </div>
-      </dl>
-      <a id="download" class="btn btn--link" href="#">Descargar ZIP</a>
+    <section id="archives" class="panel">
+      <h2>3. ZIP guardados</h2>
+      <p class="hint">Los archivos caducan a las 24 horas y se eliminan automáticamente. También puedes borrarlos antes.</p>
+      <p id="archives-status" class="empty" role="status">Todavía no hay archivos comprimidos.</p>
+      <p id="archives-error" class="error" role="alert" hidden></p>
+      <ul id="archive-list" class="archive-list" role="list"></ul>
     </section>
   </main>
   <script src="/js/app.js" defer></script>

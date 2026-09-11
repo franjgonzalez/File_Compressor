@@ -1,5 +1,6 @@
 /**
- * Cliente de la UI. Habla con el mismo origen: POST /api/files/compress y GET /api/files/{id}.
+ * Cliente de la UI: comprimir (POST /api/files/compress), listar (GET /api/files),
+ * descargar (GET /api/files/{id}) y borrar (DELETE /api/files/{id}).
  *
  * Los topes MAX_FILE / MAX_TOTAL deben coincidir con application.properties.
  * Se validan aquí para avisar antes de enviar; el servidor vuelve a validar.
@@ -19,11 +20,9 @@
   const compressBtn = document.getElementById("compress-btn");
   const clearBtn = document.getElementById("clear-btn");
   const job = document.getElementById("job");
-  const result = document.getElementById("result");
-  const resultId = document.getElementById("result-id");
-  const resultName = document.getElementById("result-name");
-  const resultSize = document.getElementById("result-size");
-  const download = document.getElementById("download");
+  const archiveList = document.getElementById("archive-list");
+  const archivesStatus = document.getElementById("archives-status");
+  const archivesError = document.getElementById("archives-error");
 
   /** @type {File[]} */
   let files = [];
@@ -37,6 +36,80 @@
       return `${(bytes / 1024).toFixed(1)} KB`;
     }
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function formatWhen(iso) {
+    return new Date(iso).toLocaleString("es-ES", {
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  }
+
+  function setArchivesError(message) {
+    if (!message) {
+      archivesError.hidden = true;
+      archivesError.textContent = "";
+      return;
+    }
+    archivesError.hidden = false;
+    archivesError.textContent = message;
+  }
+
+  /**
+   * Carga GET /api/files y pinta ZIP vigentes con descarga y borrado.
+   */
+  async function loadArchives() {
+    try {
+      const response = await fetch("/api/files");
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || "No se pudo cargar el listado.");
+      }
+      setArchivesError("");
+      renderArchives(payload.items || []);
+    } catch (error) {
+      setArchivesError(error.message);
+    }
+  }
+
+  function renderArchives(items) {
+    archiveList.replaceChildren();
+    const empty = items.length === 0;
+    archivesStatus.hidden = !empty;
+    archivesStatus.textContent = empty
+      ? "Todavía no hay archivos comprimidos."
+      : "";
+    items.forEach((item) => {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = item.filename;
+      const meta = document.createElement("span");
+      meta.className = "size";
+      meta.textContent = `${formatBytes(item.sizeBytes)} · caduca ${formatWhen(item.expiresAt)}`;
+      const download = document.createElement("a");
+      download.href = `/api/files/${item.id}`;
+      download.setAttribute("download", item.filename);
+      download.textContent = "Descargar";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Borrar";
+      remove.setAttribute("aria-label", `Borrar ${item.filename}`);
+      remove.addEventListener("click", () => deleteArchive(item.id));
+      row.append(name, meta, download, remove);
+      archiveList.append(row);
+    });
+  }
+
+  async function deleteArchive(id) {
+    setArchivesError("");
+    const response = await fetch(`/api/files/${id}`, { method: "DELETE" });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      setArchivesError(payload.error || "No se pudo borrar el ZIP.");
+      return;
+    }
+    await loadArchives();
   }
 
   function totalBytes() {
@@ -173,17 +246,14 @@
         throw new Error(payload.error || "No se pudo comprimir. Inténtalo de nuevo.");
       }
 
-      result.hidden = false;
-      resultId.textContent = payload.id;
-      resultName.textContent = payload.filename;
-      resultSize.textContent = formatBytes(payload.sizeBytes);
-      download.href = `/api/files/${payload.id}`;
-      download.setAttribute("download", payload.filename);
       files = [];
       render();
+      await loadArchives();
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      result.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-      download.focus();
+      document.getElementById("archives").scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
     } catch (error) {
       setError(error.message);
     } finally {
@@ -196,4 +266,5 @@
   });
 
   render();
+  loadArchives();
 })();
