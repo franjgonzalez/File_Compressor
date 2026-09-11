@@ -1,53 +1,57 @@
 # File Compressor
 
-API y página web para **juntar uno o varios archivos en un ZIP** y descargarlo. No comprime imágenes de forma específica ni cambia el contenido de cada fichero: solo los empaqueta.
+Servicio web para empaquetar uno o varios archivos en un ZIP y descargarlo. Conserva el contenido original de cada fichero; no recodifica imágenes ni aplica compresión específica por tipo.
 
-Pensado como proyecto de práctica con Spring Boot. El alcance actual es deliberadamente estrecho: subida → ZIP en disco → descarga.
+Incluye una interfaz en el navegador y una API REST. Los archivos resultantes se almacenan en disco local.
 
 ## Requisitos
 
 - Java 21 o superior
-- Maven 3.9+ (o el wrapper `mvnw` / `mvnw.cmd` incluido)
+- Maven 3.9 o superior (el repositorio incluye el wrapper `mvnw` / `mvnw.cmd`)
 
-## Cómo ejecutarlo
+## Inicio rápido
 
-En Windows:
+Windows:
 
 ```powershell
 .\mvnw.cmd test
 .\mvnw.cmd spring-boot:run
 ```
 
-En macOS o Linux:
+macOS y Linux:
 
 ```bash
 ./mvnw test
 ./mvnw spring-boot:run
 ```
 
-La aplicación escucha en **http://localhost:8080/** por defecto.
+Por defecto el servicio queda disponible en [http://localhost:8080/](http://localhost:8080/).
 
-Si el puerto 8080 está ocupado:
+Puerto alternativo:
 
 ```powershell
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081"
 ```
 
-La interfaz está en `/`. Los ZIP se guardan en `./storage` (ignorado por git).
+La interfaz se sirve en `/`. Los ZIP se escriben en `./storage` (excluida del control de versiones).
 
-## Cómo usarlo
+## Uso
 
 ### Interfaz
 
-1. Abre http://localhost:8080/
-2. Arrastra o selecciona archivos (máximo 10 MB cada uno, 50 MB en total)
-3. Pulsa **Comprimir a ZIP**
-4. Descarga el archivo generado
+1. Abrir [http://localhost:8080/](http://localhost:8080/).
+2. Arrastrar o seleccionar los archivos (hasta 10 MB por archivo y 50 MB por petición).
+3. Pulsar **Comprimir a ZIP**.
+4. Descargar el archivo generado.
 
 ### API
 
-**Comprimir** — `POST /api/files/compress`  
-`multipart/form-data`, campo `files` (uno o varios).
+#### Comprimir archivos
+
+`POST /api/files/compress`
+
+- `Content-Type: multipart/form-data`
+- Campo `files`: uno o varios archivos
 
 Respuesta `201 Created`:
 
@@ -61,71 +65,85 @@ Respuesta `201 Created`:
 
 Cabecera `Location: /api/files/{id}`.
 
-**Descargar** — `GET /api/files/{id}`  
-Devuelve `application/zip` con `Content-Disposition: attachment`.
+#### Descargar el ZIP
 
-Errores en JSON `{ "error": "mensaje" }`:
+`GET /api/files/{id}`
 
-| Situación              | HTTP |
-|------------------------|------|
-| Sin archivos o vacíos  | 400  |
-| ZIP inexistente o id no válido | 404 |
-| Archivo demasiado grande | 413 |
+- `Content-Type: application/zip`
+- `Content-Disposition: attachment`
 
-Ejemplo con curl:
+#### Errores
+
+Cuerpo: `{ "error": "mensaje" }`.
+
+| Situación                         | HTTP |
+|-----------------------------------|------|
+| Petición sin archivos o con ficheros vacíos | 400 |
+| Identificador inexistente o no válido       | 404 |
+| Tamaño por encima del límite configurado    | 413 |
+
+Ejemplo:
 
 ```powershell
-curl -F "files=@.\pom.xml" -F "files=@.\.gitignore" http://localhost:8080/api/files/compress
+curl -F "files=@.\informe.pdf" -F "files=@.\anexo.csv" http://localhost:8080/api/files/compress
 curl -O -J http://localhost:8080/api/files/{id}
 ```
 
 ## Arquitectura
 
-Flujo: `UI o cliente HTTP` → `FileController` → `CompressionService` → `StorageService` (disco) → ZIP.
+```
+Cliente (UI o HTTP) → FileController → CompressionService → StorageService → disco
+```
 
-| Capa | Paquete / ruta | Responsabilidad |
-|------|----------------|-----------------|
-| HTTP | `controller` | Rutas, multipart, descarga |
-| Dominio | `service` | Validar, crear ZIP, persistir |
-| Disco | `StorageService` | Carpeta `app.storage.directory`, ids UUID |
-| Errores | `exception` | Excepciones de negocio y JSON uniforme |
-| Contratos | `dto` | Cuerpos JSON de éxito y error |
-| UI | `src/main/resources/static` | HTML/CSS/JS servidos por Spring |
+| Capa        | Ubicación                         | Responsabilidad                                      |
+|-------------|-----------------------------------|------------------------------------------------------|
+| HTTP        | `controller`                      | Rutas, multipart y descarga                          |
+| Dominio     | `service.CompressionService`      | Validación y generación del ZIP                      |
+| Persistencia| `service.StorageService`          | Almacenamiento local identificado por UUID           |
+| Errores     | `exception`                       | Excepciones de negocio y respuesta JSON uniforme     |
+| Contratos   | `dto`                             | Cuerpos de éxito y error                             |
+| Presentación| `src/main/resources/static`       | HTML, CSS y JavaScript servidos por Spring           |
 
-`java.util.zip` es la única librería de compresión. No hay base de datos, autenticación ni cola de trabajos.
+La compresión se realiza con `java.util.zip`. El identificador del ZIP es la clave de acceso; no hay capa de base de datos.
 
-### Dónde tocar qué
+### Puntos de extensión
 
-- Cambiar límites de tamaño: `application.properties` **y** las constantes de `static/js/app.js` (la UI valida en cliente).
-- Cambiar validación de nombres o entradas ZIP: `CompressionService`.
-- Cambiar cómo se guardan los ficheros: `StorageService`.
-- Cambiar mensajes HTTP: `GlobalExceptionHandler` y las excepciones de negocio.
-- Cambiar la página: `static/index.html`, `css/app.css`, `js/app.js`.
+| Cambio                         | Dónde                                             |
+|--------------------------------|---------------------------------------------------|
+| Límites de tamaño              | `application.properties` y `static/js/app.js`     |
+| Reglas de nombre o entradas ZIP| `CompressionService`                              |
+| Estrategia de almacenamiento   | `StorageService`                                  |
+| Mensajes y códigos HTTP        | `GlobalExceptionHandler` y excepciones de negocio |
+| Interfaz                       | `static/index.html`, `css/app.css`, `js/app.js`   |
+
+Los límites de la UI deben mantenerse alineados con `spring.servlet.multipart.*`.
 
 ## Configuración
 
-`src/main/resources/application.properties`:
+`src/main/resources/application.properties`
 
-| Propiedad | Valor por defecto | Significado |
-|-----------|-------------------|-------------|
-| `spring.servlet.multipart.max-file-size` | `10MB` | Tope por archivo (Spring) |
-| `spring.servlet.multipart.max-request-size` | `50MB` | Tope por petición |
-| `app.storage.directory` | `./storage` | Carpeta de los ZIP |
+| Propiedad                                     | Predeterminado | Descripción                          |
+|-----------------------------------------------|----------------|--------------------------------------|
+| `spring.servlet.multipart.max-file-size`      | `10MB`         | Tamaño máximo por archivo            |
+| `spring.servlet.multipart.max-request-size`   | `50MB`         | Tamaño máximo por petición           |
+| `app.storage.directory`                       | `./storage`    | Directorio de los ZIP                |
 
-Los tests no usan `./storage`: apuntan a un directorio temporal (`@TempDir`).
+En los tests, `app.storage.directory` se sustituye por un directorio temporal (`@TempDir`).
 
-## Estructura
+## Estructura del repositorio
 
 ```
 src/main/java/org/example/file_compressor/
-  FileCompressorApplication.java   arranque Spring Boot
-  controller/FileController.java   POST /compress y GET /{id}
-  service/CompressionService.java  ZIP + validación
-  service/StorageService.java      disco local
-  dto/                             JSON de respuesta
-  exception/                       errores de negocio y @RestControllerAdvice
-src/main/resources/static/         interfaz
-src/test/java/.../controller/      tests MockMvc del flujo
+  FileCompressorApplication.java
+  controller/FileController.java
+  service/CompressionService.java
+  service/StorageService.java
+  dto/
+  exception/
+src/main/resources/
+  application.properties
+  static/
+src/test/java/
 ```
 
 ## Tests
@@ -134,16 +152,15 @@ src/test/java/.../controller/      tests MockMvc del flujo
 .\mvnw.cmd test
 ```
 
-`FileControllerTest` cubre: compresión y descarga con contenido del ZIP, petición sin archivos, archivo vacío, id desconocido y que `/` sirve la UI.
+`FileControllerTest` cubre el flujo de compresión y descarga (incluido el contenido del ZIP), peticiones inválidas, identificadores desconocidos y la disponibilidad de la interfaz en `/`.
 
-Los tests de Spring Boot 4 necesitan `spring-boot-starter-webmvc-test`. `@AutoConfigureMockMvc` está en `org.springframework.boot.webmvc.test.autoconfigure`.
+El módulo de pruebas HTTP en Spring Boot 4 es `spring-boot-starter-webmvc-test`. `@AutoConfigureMockMvc` pertenece al paquete `org.springframework.boot.webmvc.test.autoconfigure`.
 
-## Fuera de alcance (a propósito)
+## Limitaciones actuales
 
-- Comprimir o redimensionar imágenes
-- Descomprimir un ZIP
-- Borrar o caducar ZIP antiguos
-- Autenticación, CORS avanzado, base de datos
-- Docker o CI
+- Almacenamiento en disco local; no hay caducidad ni borrado automático de ZIP.
+- Sin autenticación ni autorización.
+- La API comprime; no descomprime.
+- No hay perfil de despliegue empaquetado (Docker, CI).
 
-Si añades alguna de esas piezas, encájala en el servicio que ya posee esa invariante (`StorageService` para el disco, `CompressionService` para el formato ZIP) en lugar de meter lógica en el controlador.
+Las ampliaciones de persistencia deben ir en `StorageService`; las de formato ZIP, en `CompressionService`.
