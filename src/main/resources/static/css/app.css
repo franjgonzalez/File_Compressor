@@ -541,7 +541,8 @@ h3 {
 .workspace {
   height: 100dvh;
   max-height: 100dvh;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   font-size: 1rem;
@@ -615,11 +616,13 @@ h3 {
   flex: 1 1 auto;
   min-height: 0;
   width: min(76rem, calc(100% - 2rem));
-  margin: var(--space-3) auto;
+  margin: var(--space-5) auto var(--space-6);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(14.75rem, 0.8fr) minmax(0, 1.2fr);
-  gap: var(--space-3);
+  grid-template-rows: 14.75rem auto;
+  align-content: start;
+  column-gap: var(--space-3);
+  row-gap: var(--space-5);
 }
 
 .workspace .stage__form {
@@ -798,7 +801,8 @@ h3 {
     flex-direction: column;
     height: auto;
     overflow: visible;
-    margin-bottom: var(--space-5);
+    gap: var(--space-5);
+    margin-bottom: var(--space-6);
   }
 
   .workspace .files,
