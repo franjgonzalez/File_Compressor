@@ -138,14 +138,17 @@ class FileControllerTest {
     @Test
     void mailStatusReflectsConfiguration() throws Exception {
         when(mailService.enabled()).thenReturn(true);
+        when(mailService.transport()).thenReturn("brevo-api");
         when(mailService.fromAddress()).thenReturn("sender@example.com");
+        when(mailService.apiKeyConfigured()).thenReturn(true);
         when(mailService.smtpUsername()).thenReturn("login@smtp-brevo.com");
         when(mailService.smtpUsernameLooksLikeBrevo()).thenReturn(true);
-        when(mailService.smtpPasswordSet()).thenReturn(true);
+        when(mailService.smtpPasswordSet()).thenReturn(false);
         mockMvc.perform(get("/api/mail/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled").value(true))
-                .andExpect(jsonPath("$.smtpUsernameLooksLikeBrevo").value(true));
+                .andExpect(jsonPath("$.transport").value("brevo-api"))
+                .andExpect(jsonPath("$.apiKeyConfigured").value(true));
         when(mailService.enabled()).thenReturn(false);
         mockMvc.perform(get("/api/mail/status"))
                 .andExpect(status().isOk())

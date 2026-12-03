@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Estado público del correo: la UI desactiva «Enviar por correo» si SMTP no está listo.
+ * Estado público del correo: la UI desactiva «Enviar por correo» si SMTP/API no está listo.
  * Incluye pistas de configuración (sin secretos) para depurar Render/Brevo.
  */
 @RestController
@@ -28,8 +28,10 @@ public class MailController {
         String username = mailService.smtpUsername() == null ? "" : mailService.smtpUsername();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("enabled", mailService.enabled());
+        body.put("transport", mailService.transport());
         body.put("fromConfigured", !from.isBlank());
         body.put("from", from.isBlank() ? null : from);
+        body.put("apiKeyConfigured", mailService.apiKeyConfigured());
         body.put("smtpUsernameConfigured", !username.isBlank());
         body.put("smtpUsername", username.isBlank() ? null : username);
         body.put("smtpUsernameLooksLikeBrevo", mailService.smtpUsernameLooksLikeBrevo());

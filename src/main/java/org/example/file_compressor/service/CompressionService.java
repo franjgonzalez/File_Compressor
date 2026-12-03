@@ -159,7 +159,7 @@ public class CompressionService {
         if (StorageService.SHARE_EMAIL.equals(mode)) {
             if (!mailService.enabled()) {
                 throw new InvalidUploadException(
-                        "El envío por correo no está configurado. Usa el enlace o configura SMTP (app.mail.enabled).");
+                        "El envío por correo no está configurado. Usa el enlace o configura Brevo (app.mail.enabled + BREVO_API_KEY).");
             }
             emails = normalizeEmails(options == null ? null : options.emails());
             if (emails.isEmpty()) {
