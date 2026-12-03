@@ -16,107 +16,123 @@
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/app.css">
 </head>
-<body>
+<body class="workspace">
   <a class="skip" href="#main">Saltar al contenido</a>
 
   <header class="header">
-    <p class="eyebrow">Herramienta local</p>
-    <h1>Compresor de archivos</h1>
-    <p class="lede">Sube archivos, elige cuándo caduca el envío, si lleva contraseña y si lo compartes con un enlace o por correo.</p>
+    <div class="header__inner">
+      <div class="header__top">
+        <div class="header__titles">
+          <p class="eyebrow">Herramienta local</p>
+          <h1>Compresor de archivos</h1>
+        </div>
+        <p class="lede">Sube archivos, elige cuándo caduca el envío y compártelo con un enlace o por correo.</p>
+      </div>
+      <ol class="steps" aria-label="Cómo funciona">
+        <li>Archivos, caducidad y contraseña</li>
+        <li>Enlace para copiar o envío por correo</li>
+        <li>Comparte o bórralo antes de que caduque</li>
+      </ol>
+    </div>
   </header>
 
-  <main id="main" class="main">
-    <ol class="steps" aria-label="Cómo funciona">
-      <li>Elige los archivos, caducidad, contraseña y límite de descargas</li>
-      <li>Elige enlace para copiar o envío por correo</li>
-      <li>Comparte y, si quieres, bórralo antes de que caduque</li>
-    </ol>
+  <main id="main" class="stage">
+    <form id="job" class="stage__form">
+      <section class="panel files" aria-labelledby="files-title">
+        <h2 id="files-title">Archivos a comprimir</h2>
+        <p id="limits" class="hint">Máximo 10 MB por archivo y 50 MB en total. Los vacíos no se aceptan.</p>
 
-    <form id="job" class="panel">
-      <h2>1. Archivos a comprimir</h2>
-      <p id="limits" class="hint">Máximo 10 MB por archivo y 50 MB en total. Los archivos vacíos no se aceptan.</p>
-
-      <label class="drop" for="picker" id="drop">
-        <input id="picker" class="sr-only" type="file" name="files" multiple aria-describedby="limits">
-        <span class="drop__title">Arrastra archivos aquí</span>
-        <span class="drop__hint">o haz clic para seleccionarlos desde el disco</span>
-      </label>
-
-      <div class="list-head">
-        <h3>Seleccionados</h3>
-        <p id="list-meta">Ningún archivo todavía</p>
-      </div>
-      <ul id="file-list" class="file-list" role="list"></ul>
-      <p id="empty" class="empty" role="status">Añade al menos un archivo para poder comprimirlo.</p>
-
-      <div class="name-field">
-        <label for="zip-name">Nombre del ZIP</label>
-        <input id="zip-name" type="text" name="filename" value="archivo.zip" maxlength="84" spellcheck="false" autocomplete="off" aria-describedby="zip-name-hint">
-        <p id="zip-name-hint" class="hint">Letras, números, espacios, puntos y guiones. Se añade .zip si falta.</p>
-      </div>
-
-      <div class="name-field">
-        <label for="expiry">Caduca en</label>
-        <select id="expiry" name="expiresIn" aria-describedby="expiry-hint">
-          <option value="PT1H">1 hora</option>
-          <option value="P1D" selected>1 día</option>
-          <option value="P3D">3 días</option>
-          <option value="P7D">7 días</option>
-          <option value="custom">Personalizado</option>
-        </select>
-        <div id="expiry-custom-field" hidden>
-          <label for="expiry-custom">Fecha y hora de caducidad</label>
-          <input id="expiry-custom" type="datetime-local">
-        </div>
-        <p id="expiry-hint" class="hint">Entre 5 minutos y 7 días.</p>
-      </div>
-
-      <fieldset class="share-options">
-        <legend>Cómo compartir</legend>
-        <label class="choice">
-          <input type="radio" name="share-mode" value="link" checked>
-          Copiar enlace
+        <label class="drop" for="picker" id="drop">
+          <input id="picker" class="sr-only" type="file" name="files" multiple aria-describedby="limits">
+          <span class="drop__title">Arrastra archivos aquí</span>
+          <span class="drop__hint">o haz clic para seleccionarlos desde el disco</span>
         </label>
-        <label class="choice" id="share-mode-email-label">
-          <input id="share-mode-email" type="radio" name="share-mode" value="email">
-          Enviar por correo
-        </label>
-        <p id="mail-disabled-hint" class="hint" hidden>El envío por correo no está activo. Configura Brevo (`APP_MAIL_ENABLED` y SMTP key) o usa el enlace. Ver README.</p>
-        <div id="emails-field" class="name-field" hidden>
-          <label for="emails">Correos de los destinatarios</label>
-          <textarea id="emails" rows="3" placeholder="ana@ejemplo.com, luis@ejemplo.com" aria-describedby="emails-hint"></textarea>
-          <p id="emails-hint" class="hint">Hasta 20 correos, separados por coma. Cada uno recibe un enlace personal.</p>
+
+        <div class="list-head">
+          <h3>Seleccionados</h3>
+          <p id="list-meta">Ningún archivo todavía</p>
         </div>
-      </fieldset>
+        <div class="file-scroll">
+          <ul id="file-list" class="file-list" role="list"></ul>
+          <p id="empty" class="empty" role="status">Añade al menos un archivo para poder comprimirlo.</p>
+        </div>
+      </section>
 
-      <div class="name-field">
-        <label for="password">Contraseña (opcional)</label>
-        <input id="password" type="password" name="password" maxlength="72" autocomplete="new-password" aria-describedby="password-hint">
-        <p id="password-hint" class="hint">Si la pones, quien descargue tendrá que conocerla. Entre 4 y 72 caracteres.</p>
-      </div>
+      <section class="panel options" aria-labelledby="options-title">
+        <h2 id="options-title">Opciones del envío</h2>
+        <div class="option-grid">
+          <div class="name-field">
+            <label for="zip-name">Nombre del ZIP</label>
+            <input id="zip-name" type="text" name="filename" value="archivo.zip" maxlength="84" spellcheck="false" autocomplete="off" aria-describedby="zip-name-hint">
+            <p id="zip-name-hint" class="hint">Se añade .zip si falta.</p>
+          </div>
 
-      <div class="name-field">
-        <label for="max-downloads">Descargas por persona</label>
-        <input id="max-downloads" type="number" name="maxDownloadsPerPerson" value="5" min="1" max="100" step="1" aria-describedby="max-downloads-hint">
-        <p id="max-downloads-hint" class="hint">Cada destinatario (identificado por su correo o por el enlace del email) puede descargar como máximo esta cantidad.</p>
-      </div>
+          <div class="name-field">
+            <label for="expiry">Caduca en</label>
+            <select id="expiry" name="expiresIn" aria-describedby="expiry-hint">
+              <option value="PT1H">1 hora</option>
+              <option value="P1D" selected>1 día</option>
+              <option value="P3D">3 días</option>
+              <option value="P7D">7 días</option>
+              <option value="custom">Personalizado</option>
+            </select>
+            <div id="expiry-custom-field" hidden>
+              <label for="expiry-custom">Fecha y hora de caducidad</label>
+              <input id="expiry-custom" type="datetime-local">
+            </div>
+            <p id="expiry-hint" class="hint">Entre 5 minutos y 7 días.</p>
+          </div>
 
-      <p id="error" class="error" role="alert" hidden></p>
+          <fieldset class="share-options">
+            <legend>Cómo compartir</legend>
+            <div class="choices">
+              <label class="choice">
+                <input type="radio" name="share-mode" value="link" checked>
+                Copiar enlace
+              </label>
+              <label class="choice" id="share-mode-email-label">
+                <input id="share-mode-email" type="radio" name="share-mode" value="email">
+                Enviar por correo
+              </label>
+            </div>
+            <p id="mail-disabled-hint" class="hint" hidden>El correo no está activo. Usa el enlace.</p>
+            <div id="emails-field" class="name-field" hidden>
+              <label for="emails">Correos de los destinatarios</label>
+              <textarea id="emails" rows="2" placeholder="ejemplo@ejemplo.com, luis@ejemplo.com" aria-describedby="emails-hint"></textarea>
+              <p id="emails-hint" class="hint">Hasta 20, separados por coma. Cada uno recibe su enlace.</p>
+            </div>
+          </fieldset>
 
-      <div class="actions">
-        <button id="compress-btn" class="btn" type="submit" disabled>
-          2. Crear envío
-        </button>
-        <button id="clear-btn" class="btn btn--ghost" type="button" hidden>Quitar todos</button>
-      </div>
+          <div class="name-field">
+            <label for="password">Contraseña (opcional)</label>
+            <input id="password" type="password" name="password" maxlength="72" autocomplete="new-password" aria-describedby="password-hint">
+            <p id="password-hint" class="hint">De 4 a 72 caracteres.</p>
+          </div>
+
+          <div class="name-field">
+            <label for="max-downloads">Descargas por persona</label>
+            <input id="max-downloads" type="number" name="maxDownloadsPerPerson" value="5" min="1" max="100" step="1" aria-describedby="max-downloads-hint">
+            <p id="max-downloads-hint" class="hint">Máximo por destinatario.</p>
+          </div>
+        </div>
+
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <div class="actions">
+          <button id="compress-btn" class="btn" type="submit" disabled>Crear envío</button>
+          <button id="clear-btn" class="btn btn--ghost" type="button" hidden>Quitar todos</button>
+        </div>
+      </section>
     </form>
 
-    <section id="archives" class="panel">
-      <h2>3. Mis envíos</h2>
-      <p class="hint">Solo este navegador guarda el token para borrar. Copia el enlace o revisa los correos enviados. Los envíos se eliminan al caducar.</p>
+    <section id="archives" class="panel archives" tabindex="-1" aria-labelledby="archives-title">
+      <h2 id="archives-title">Mis envíos</h2>
+      <p class="hint">Este navegador guarda el token para borrar. Caducan solos.</p>
       <p id="archives-status" class="empty" role="status">Todavía no hay envíos en este navegador.</p>
       <p id="archives-error" class="error" role="alert" hidden></p>
-      <ul id="archive-list" class="archive-list" role="list"></ul>
+      <div class="archive-scroll">
+        <ul id="archive-list" class="archive-list" role="list"></ul>
+      </div>
     </section>
   </main>
   <script src="/js/app.js" defer></script>

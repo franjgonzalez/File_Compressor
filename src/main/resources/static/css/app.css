@@ -533,3 +533,292 @@ h3 {
     transition: none !important;
   }
 }
+
+/*
+ * Escritorio del remitente: cabe en el alto de la ventana.
+ * Listas largas se desplazan dentro de su panel.
+ */
+.workspace {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.workspace .header {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.workspace .header__inner {
+  width: min(76rem, 100%);
+  margin-inline: auto;
+}
+
+.workspace .header__top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.workspace .eyebrow {
+  margin-bottom: var(--space-1);
+}
+
+.workspace h1 {
+  font-size: 1.5rem;
+}
+
+.workspace .lede {
+  flex: 0 1 24rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  text-align: right;
+}
+
+.workspace .steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.workspace .steps li {
+  counter-increment: step;
+}
+
+.workspace .steps li::before {
+  content: counter(step) ". ";
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.workspace .steps li + li {
+  margin-top: 0;
+}
+
+.workspace .stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: min(76rem, calc(100% - 2rem));
+  margin: var(--space-3) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(17rem, 0.9fr);
+  grid-template-rows: minmax(0, 1.7fr) minmax(7.25rem, 0.72fr);
+  gap: var(--space-3);
+}
+
+.workspace .stage__form {
+  display: contents;
+}
+
+.workspace .files {
+  grid-column: 1;
+  grid-row: 1 / -1;
+}
+
+.workspace .options {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace .archives {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.workspace .panel {
+  margin: 0;
+  min-height: 0;
+  padding: var(--space-3);
+}
+
+.workspace .files,
+.workspace .archives {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace h2 {
+  font-size: 1.125rem;
+}
+
+.workspace .hint {
+  margin: var(--space-1) 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.workspace .files > .hint,
+.workspace .archives > .hint {
+  margin-bottom: var(--space-3);
+}
+
+.workspace .drop {
+  flex: 1 1 auto;
+  align-content: center;
+  gap: var(--space-1);
+  min-height: 4.75rem;
+  padding: var(--space-3);
+}
+
+.workspace .list-head {
+  flex: none;
+  margin-top: var(--space-3);
+}
+
+.workspace .file-scroll {
+  flex: 0 1 auto;
+  max-height: 42%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace .archive-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.workspace .empty {
+  margin-top: var(--space-3);
+}
+
+.workspace .archives > .empty {
+  margin-bottom: 0;
+}
+
+.workspace .archive-list {
+  margin-top: var(--space-2);
+}
+
+.workspace .option-grid {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: var(--space-2) var(--space-3);
+  min-height: 0;
+  margin-top: var(--space-2);
+  overflow: auto;
+}
+
+.workspace .name-field label,
+.workspace .share-options legend {
+  margin-bottom: var(--space-1);
+}
+
+.workspace .option-grid .name-field,
+.workspace .share-options {
+  margin-top: 0;
+}
+
+.workspace .share-options {
+  grid-column: 1 / -1;
+}
+
+.workspace .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.workspace .choice {
+  margin: 0;
+}
+
+.workspace .name-field input,
+.workspace .name-field select,
+.workspace .name-field textarea {
+  min-height: 2.25rem;
+  font-size: 0.9375rem;
+}
+
+.workspace .name-field textarea {
+  min-height: 3.25rem;
+}
+
+.workspace #emails-field {
+  margin-top: var(--space-3);
+}
+
+.workspace .actions {
+  flex: none;
+  margin-top: var(--space-2);
+}
+
+.workspace .btn {
+  min-height: 2.25rem;
+}
+
+.workspace .archives:focus {
+  outline: none;
+}
+
+.workspace .archives:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+@media (max-width: 960px) {
+  .workspace {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .workspace .header__top {
+    display: block;
+  }
+
+  .workspace .lede {
+    margin-top: var(--space-2);
+  }
+
+  .workspace .stage {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+    margin-bottom: var(--space-5);
+  }
+
+  .workspace .files,
+  .workspace .options,
+  .workspace .archives {
+    display: block;
+    overflow: visible;
+    min-height: 0;
+  }
+
+  .workspace .file-scroll,
+  .workspace .archive-scroll {
+    overflow: visible;
+  }
+
+  .workspace .option-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace h1 {
+    font-size: 2rem;
+  }
+}

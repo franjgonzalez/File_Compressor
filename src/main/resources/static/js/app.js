@@ -544,11 +544,7 @@
       passwordInput.value = "";
       render();
       await loadArchives();
-      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      document.getElementById("archives").scrollIntoView({
-        behavior: reduceMotion ? "auto" : "smooth",
-        block: "start",
-      });
+      document.getElementById("archives").focus();
     } catch (error) {
       if (error.name === "AbortError") {
         setError("La creación del envío tardó demasiado (posible fallo de correo SMTP). Inténtalo de nuevo o usa el enlace.");
@@ -559,7 +555,7 @@
       window.clearTimeout(timeoutId);
       compressing = false;
       compressBtn.removeAttribute("aria-busy");
-      compressBtn.textContent = "2. Crear envío";
+      compressBtn.textContent = "Crear envío";
       job.removeAttribute("aria-busy");
       compressBtn.disabled = files.length === 0;
     }
