@@ -51,9 +51,10 @@ La interfaz se sirve en `/`. La página pública de un envío es `/d/{id}`. Los 
 
 Abrir `https://…/d/{id}` (o el enlace personal del correo, con `?t=…`).
 
-1. Si el envío es por enlace, indicar el correo (identifica a la persona para el límite de descargas).
-2. Si hay contraseña, introducirla.
-3. Ver el contenido y descargar. Cada descarga cuenta para ese destinatario; al agotar el límite responde 429.
+- Si no hay contraseña, el envío se abre solo.
+- Si hay contraseña, solo se pide esa contraseña.
+- El correo solo se pide en envíos por email cuando se abre el enlace genérico sin el token personal.
+- Cada descarga cuenta para ese destinatario (token en el navegador o del correo); al agotar el límite responde 429.
 
 Quien solo tiene el enlace no puede borrar el envío.
 

@@ -175,6 +175,24 @@ class FileControllerTest {
     }
 
     @Test
+    void compressRejectsDuplicateActiveDownloadName() throws Exception {
+        mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("filename", "informe")
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "3"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("filename", "Informe.zip")
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "3"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("Ya existe un envío activo")));
+    }
+
+    @Test
     void compressUsesRequestedExpiry() throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/files/compress")
                         .file(sampleFile())
@@ -216,12 +234,12 @@ class FileControllerTest {
     }
 
     @Test
-    void recipientAccessAndDownloadWithLimit() throws Exception {
+    void linkAccessWithoutEmailOrPassword() throws Exception {
         Created created = compressSample(1, null);
 
         MvcResult access = mockMvc.perform(post("/api/files/" + created.id() + "/access")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ana@ejemplo.com\"}"))
+                        .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recipientToken").isNotEmpty())
                 .andExpect(jsonPath("$.downloadsRemaining").value(1))
@@ -245,21 +263,22 @@ class FileControllerTest {
     }
 
     @Test
-    void passwordRequiredForAccess() throws Exception {
+    void passwordRequiredForAccessWithoutEmailOnLinkShare() throws Exception {
         Created created = compressSample(5, "secreta");
 
         mockMvc.perform(get("/api/files/" + created.id() + "/share-info"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.passwordRequired").value(true));
+                .andExpect(jsonPath("$.passwordRequired").value(true))
+                .andExpect(jsonPath("$.shareMode").value("link"));
 
         mockMvc.perform(post("/api/files/" + created.id() + "/access")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ana@ejemplo.com\",\"password\":\"mala\"}"))
+                        .content("{\"password\":\"mala\"}"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/files/" + created.id() + "/access")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ana@ejemplo.com\",\"password\":\"secreta\"}"))
+                        .content("{\"password\":\"secreta\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recipientToken").isNotEmpty());
     }

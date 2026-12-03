@@ -72,6 +72,15 @@ public class CompressionService {
         Duration ttl = ttl(expiresIn);
         TransferShareOptions share = normalizeShare(shareOptions);
 
+        if (filename != null && !filename.isBlank()) {
+            String requestedName = downloadFilename(filename, "unused");
+            if (storageService.hasActiveFilename(requestedName)) {
+                throw new InvalidUploadException(
+                        "Ya existe un envío activo con el nombre \"" + requestedName
+                                + "\". Elige otro nombre para el ZIP.");
+            }
+        }
+
         StorageService.StoredZip stored = storageService.newZip();
         String downloadName = downloadFilename(filename, stored.id());
         try (OutputStream output = Files.newOutputStream(stored.path());

@@ -1,5 +1,7 @@
 /**
- * Página pública /d/{id}. Desbloqueo con email (+ contraseña) o token ?t= del correo.
+ * Página pública /d/{id}.
+ * Sin contraseña: entra solo. Con contraseña: solo pide la contraseña.
+ * El correo solo se pide en modo email si no hay token personal (?t=).
  */
 (() => {
   const statusEl = document.getElementById("status");
@@ -21,6 +23,10 @@
   let recipientToken = "";
   let downloadsRemaining = 0;
   let shareInfo = null;
+
+  function storageKey() {
+    return `fc.recipient.${transferIdValue}`;
+  }
 
   function formatBytes(bytes) {
     if (bytes < 1024) return `${bytes} B`;
@@ -80,7 +86,7 @@
     if (!response.ok) throw new Error(payload.error || "No se pudo desbloquear el envío.");
     recipientToken = payload.recipientToken;
     downloadsRemaining = payload.downloadsRemaining;
-    sessionStorage.setItem(`fc.recipient.${transferIdValue}`, recipientToken);
+    localStorage.setItem(storageKey(), recipientToken);
   }
 
   async function loadContents() {
@@ -122,6 +128,11 @@
     transferEl.hidden = false;
   }
 
+  function needsEmailField() {
+    // Solo modo email y sin enlace personal: hay que indicar el correo invitado.
+    return shareInfo.shareMode === "email" && !tokenFromQuery();
+  }
+
   function showGate() {
     statusEl.hidden = true;
     transferEl.hidden = true;
@@ -130,31 +141,33 @@
     gateMeta.textContent =
       `${shareInfo.filename} · ${formatBytes(shareInfo.sizeBytes)} · caduca ${formatWhen(shareInfo.expiresAt)}`
       + ` · hasta ${shareInfo.maxDownloadsPerPerson} descarga${shareInfo.maxDownloadsPerPerson === 1 ? "" : "s"} por persona`;
-    passwordField.hidden = !shareInfo.passwordRequired;
-    accessPassword.required = shareInfo.passwordRequired;
-    const hasToken = Boolean(tokenFromQuery());
-    emailField.hidden = hasToken && !shareInfo.passwordRequired ? false : !hasToken;
-    // Con token de correo: email opcional/oculto; sin token: email obligatorio.
-    if (hasToken) {
-      emailField.hidden = true;
-      accessEmail.required = false;
-    } else {
-      emailField.hidden = false;
-      accessEmail.required = true;
-    }
+
+    const askEmail = needsEmailField();
+    const askPassword = shareInfo.passwordRequired;
+    emailField.hidden = !askEmail;
+    accessEmail.required = askEmail;
+    passwordField.hidden = !askPassword;
+    accessPassword.required = askPassword;
+  }
+
+  function accessBody(extraPassword) {
+    return {
+      password: extraPassword || null,
+      recipientToken: tokenFromQuery() || localStorage.getItem(storageKey()) || null,
+      email: needsEmailField() ? (accessEmail.value.trim() || null) : null,
+    };
+  }
+
+  async function enterTransfer(password) {
+    await unlock(accessBody(password));
+    await loadContents();
   }
 
   gateEl.addEventListener("submit", async (event) => {
     event.preventDefault();
     setGateError("");
-    const body = {
-      password: accessPassword.value || null,
-      recipientToken: tokenFromQuery() || null,
-      email: accessEmail.value.trim() || null,
-    };
     try {
-      await unlock(body);
-      await loadContents();
+      await enterTransfer(accessPassword.value || null);
     } catch (error) {
       setGateError(error.message);
     }
@@ -210,29 +223,27 @@
       }
       shareInfo = payload;
 
-      const stored = sessionStorage.getItem(`fc.recipient.${transferIdValue}`);
-      const queryToken = tokenFromQuery();
-      if (stored && !queryToken && !shareInfo.passwordRequired) {
-        recipientToken = stored;
+      // Sin contraseña y sin necesidad de correo → entrar directamente.
+      if (!shareInfo.passwordRequired && !needsEmailField()) {
         try {
-          // Recuperar remaining con un access ligero no es posible; mostrar gate si falla entries.
-          downloadsRemaining = shareInfo.maxDownloadsPerPerson;
-          await loadContents();
-          return;
-        } catch {
-          sessionStorage.removeItem(`fc.recipient.${transferIdValue}`);
-        }
-      }
-
-      if (queryToken && !shareInfo.passwordRequired) {
-        try {
-          await unlock({ recipientToken: queryToken, email: null, password: null });
-          await loadContents();
+          await enterTransfer(null);
           return;
         } catch (error) {
-          setGateError(error.message);
-          showGate();
-          return;
+          const msg = error.message || "";
+          // Límite agotado u otro error definitivo: no crear un destinatario nuevo.
+          if (msg.includes("agotado") || msg.includes("caduc")) {
+            showFatal(msg);
+            return;
+          }
+          // Token guardado inválido: borrar y reintentar una vez como visitante nuevo.
+          localStorage.removeItem(storageKey());
+          try {
+            await enterTransfer(null);
+            return;
+          } catch (retryError) {
+            showFatal(retryError.message);
+            return;
+          }
         }
       }
 

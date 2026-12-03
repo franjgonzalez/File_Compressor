@@ -79,6 +79,29 @@ public class StorageService {
     }
 
     /**
+     * True si ya hay un ZIP vigente con ese nombre de descarga (sin distinguir mayúsculas).
+     */
+    public boolean hasActiveFilename(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return false;
+        }
+        String target = filename.toLowerCase(Locale.ROOT);
+        try (Stream<Path> stream = Files.list(directory)) {
+            return stream
+                    .filter(path -> {
+                        String name = path.getFileName().toString();
+                        return name.endsWith(".json") && !name.endsWith(".recipients.json");
+                    })
+                    .map(this::readRecord)
+                    .flatMap(Optional::stream)
+                    .filter(record -> isActive(record.metadata()))
+                    .anyMatch(record -> record.metadata().filename().toLowerCase(Locale.ROOT).equals(target));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("No se pudo comprobar si el nombre del ZIP está en uso.", ex);
+        }
+    }
+
+    /**
      * Persiste metadatos, destinatarios (si hay) y envía correos en modo {@code email}.
      */
     public CreatedTransferResponse complete(
@@ -162,8 +185,12 @@ public class StorageService {
     }
 
     /**
-     * Identifica al destinatario (token del correo o email) y comprueba la contraseña.
-     * En modo enlace, un email nuevo crea al destinatario. En modo email solo entran los invitados.
+     * Identifica al destinatario y comprueba la contraseña si existe.
+     * <ul>
+     *   <li>Token de correo ({@code ?t=}) o token ya guardado en el navegador.</li>
+     *   <li>Modo enlace sin token: crea un destinatario anónimo (el navegador guarda el token).</li>
+     *   <li>Modo email sin token: exige un correo invitado.</li>
+     * </ul>
      */
     public AccessGrant access(String id, String email, String password, String recipientToken) {
         ActiveArchive archive = requireActive(id);
@@ -182,6 +209,12 @@ public class StorageService {
                             tokenHash.getBytes(StandardCharsets.US_ASCII)))
                     .findFirst()
                     .orElseThrow(() -> new ForbiddenAccessException("No tienes acceso a este envío."));
+        } else if (SHARE_LINK.equals(record.shareMode())) {
+            // Enlace copiable: no pedimos correo. Cada navegador obtiene su propio token.
+            plainToken = newSecret();
+            match = new Recipient(hash(plainToken), "anonymous", 0);
+            recipients.add(match);
+            writeRecipients(record.metadata().id(), recipients);
         } else {
             String normalized = normalizeEmail(email);
             if (normalized == null) {
@@ -191,17 +224,11 @@ public class StorageService {
                     .filter(r -> r.email().equals(normalized))
                     .findFirst();
             if (existing.isPresent()) {
-                // Reemite un token nuevo y sustituye el hash: el anterior deja de valer.
                 plainToken = newSecret();
                 Recipient updated = new Recipient(hash(plainToken), normalized, existing.get().downloadCount());
                 recipients.removeIf(r -> r.email().equals(normalized));
                 recipients.add(updated);
                 match = updated;
-                writeRecipients(record.metadata().id(), recipients);
-            } else if (SHARE_LINK.equals(record.shareMode())) {
-                plainToken = newSecret();
-                match = new Recipient(hash(plainToken), normalized, 0);
-                recipients.add(match);
                 writeRecipients(record.metadata().id(), recipients);
             } else {
                 throw new ForbiddenAccessException("Este correo no está invitado a este envío.");

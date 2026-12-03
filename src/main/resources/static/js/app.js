@@ -472,9 +472,24 @@
       return;
     }
 
+    const name = zipName.value.trim();
+    if (name) {
+      const stem = name.toLowerCase().endsWith(".zip") ? name.slice(0, -4).trim() : name;
+      const finalName = `${stem}.zip`.toLowerCase();
+      const now = Date.now();
+      const duplicate = loadStored().some((item) => {
+        const expires = Date.parse(item.expiresAt);
+        if (!Number.isNaN(expires) && expires <= now) return false;
+        return (item.filename || "").toLowerCase() === finalName;
+      });
+      if (duplicate) {
+        setError(`Ya tienes un envío con el nombre “${stem}.zip”. Elige otro nombre.`);
+        return;
+      }
+    }
+
     const body = new FormData();
     files.forEach((file) => body.append("files", file, file.name));
-    const name = zipName.value.trim();
     if (name) body.append("filename", name);
     body.append("expiresIn", ttl);
     body.append("shareMode", mode);
