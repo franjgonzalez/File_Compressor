@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.vscode
+target
+storage
+.env
+.env.*
+*.md
+render.yaml
+*.log

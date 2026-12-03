@@ -1,0 +1,13 @@
+# Web Service gratuito. La imagen la publica GitHub Actions en GHCR.
+# El paquete tiene que ser público: Render no puede descargar una imagen privada.
+services:
+  - type: web
+    name: file-compressor
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/franjgonzalez/file-compressor:latest
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: APP_STORAGE_DIRECTORY
+        value: /tmp/storage

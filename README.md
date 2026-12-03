@@ -1,5 +1,7 @@
 # File Compressor
 
+[![CI](https://github.com/franjgonzalez/File_Compressor/actions/workflows/ci.yml/badge.svg)](https://github.com/franjgonzalez/File_Compressor/actions/workflows/ci.yml)
+
 Servicio web para empaquetar uno o varios archivos en un ZIP y descargarlo. Conserva el contenido original de cada fichero: no recodifica imágenes ni aplica compresión específica por tipo.
 
 Ofrece una interfaz en el navegador y una API REST. Los ZIP se guardan en disco local, se listan, se consultan, se borran y caducan a las 24 horas.
@@ -158,9 +160,11 @@ Los límites de tamaño de la UI (`static/js/app.js`) deben coincidir con `sprin
 |--------------------------------------------|----------------|------------------------------------|
 | `spring.servlet.multipart.max-file-size`   | `10MB`         | Tamaño máximo por archivo          |
 | `spring.servlet.multipart.max-request-size`| `50MB`         | Tamaño máximo por petición         |
-| `app.storage.directory`                    | `./storage`    | Directorio de ZIP y metadatos JSON |
+| `app.storage.directory`                    | `./storage`    | Directorio de ZIP y metadatos JSON. En Render: `/tmp/storage` |
 | `app.storage.ttl`                          | `24h`          | Vida útil desde la creación        |
 | `app.storage.cleanup-interval`             | `15m`          | Intervalo del borrado de caducados |
+| `server.port`                              | `8080`         | Puerto HTTP. Render lo sustituye con `PORT` |
+| `management.endpoints.web.exposure.include`| `health`       | Único endpoint de Actuator publicado: `GET /actuator/health` |
 
 ## Tests
 
@@ -168,12 +172,45 @@ Los límites de tamaño de la UI (`static/js/app.js`) deben coincidir con `sprin
 .\mvnw.cmd test
 ```
 
-`FileControllerTest` cubre el API (compresión, nombre de descarga, contenido, listado, borrado, 400/404/410) y que `/` sirve la interfaz. El almacenamiento de test es un directorio temporal; la limpieza programada está desactivada.
+`FileControllerTest` cubre el API (compresión, nombre de descarga, contenido, listado, borrado, 400/404/410), que `/` sirve la interfaz y que `GET /actuator/health` responde `UP`. El almacenamiento de test es un directorio temporal; la limpieza programada está desactivada.
+
+JaCoCo genera el informe HTML en `target/site/jacoco` al terminar `test`. No hay un umbral que falle el build: el informe es el artefacto que publica el workflow.
 
 En Spring Boot 4 el starter de prueba HTTP es `spring-boot-starter-webmvc-test`. `@AutoConfigureMockMvc` está en `org.springframework.boot.webmvc.test.autoconfigure`.
+
+## Demo público
+
+La demo corre en un Web Service gratuito de Render. La URL es la que muestra el panel al crear el servicio; con el nombre `file-compressor` queda en `https://file-compressor.onrender.com` si ese subdominio está libre.
+
+No es un SLA. El plan Free no pide tarjeta: si se agotan las horas o el ancho de banda incluidos y no hay método de pago, Render suspende el servicio. No añadas una tarjeta a la cuenta.
+
+- Tras 15 minutos sin tráfico el proceso se duerme. La primera petición siguiente tarda alrededor de un minuto en despertarlo.
+- 750 horas de instancia al mes. Con un solo servicio alcanza para el mes, porque el tiempo dormido no cuenta.
+- El disco es efímero. Un ZIP desaparece al dormir, al reiniciar o al redesplegar, además de caducar a las 24 h.
+- 512 MB de RAM y 0,1 CPU. La imagen arranca con un archivo CDS y un heap acotado para caber en ese límite.
+
+### Pipeline
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) es la única puerta de salida:
+
+1. En cada pull request y en cada push a `main`, `./mvnw -B test`. El informe de Surefire y el HTML de JaCoCo quedan como artefacto del job.
+2. Solo en un push a `main`, y solo si los tests pasan, Actions construye la imagen (el build de Maven ocurre en el runner, no en los 512 MB de Render) y la publica en `ghcr.io/franjgonzalez/file-compressor` con el SHA del commit y con `latest`.
+3. Después hace `POST` al deploy hook. Render descarga `:latest` y sustituye la instancia. El health check es `GET /actuator/health`.
+
+El hook es el secret `RENDER_DEPLOY_HOOK`. Si no está definido, la imagen sí se publica y el job de deploy termina en rojo: no hay un despliegue a medias.
+
+### Puesta en marcha (una vez)
+
+1. Haz push de estos archivos a `main` y espera a que Actions publique la imagen. Ese primer job acaba en rojo en el paso del hook, porque el secret todavía no existe.
+2. En GitHub, abre el paquete `file-compressor` y márcalo como público. Si se queda privado, Render no puede descargarlo.
+3. En Render, New → Blueprint sobre este repo (o un Web Service desde la imagen `ghcr.io/franjgonzalez/file-compressor:latest`), plan Free, sin tarjeta. El servicio queda descrito en [`render.yaml`](render.yaml).
+4. Copia el deploy hook del servicio al secret `RENDER_DEPLOY_HOOK` del repositorio.
+5. El siguiente push a `main` redespliega. Si la imagen ya está publicada y quieres el primer arranque sin esperar a otro commit, pulsa Manual Deploy en Render.
+
+Si ese primer arranque no supera el health check, el ajuste está en el archivo CDS y en los flags de JVM del [`Dockerfile`](Dockerfile), no en cambiar de plataforma.
 
 ## Alcance actual
 
 - Disco local, sin autenticación.
 - Empaqueta; no descomprime.
-- Sin imagen de despliegue empaquetada (Docker, CI).
+- La demo pública usa el disco efímero del contenedor. No hay base de datos ni volumen persistente.

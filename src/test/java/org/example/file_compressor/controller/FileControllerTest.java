@@ -124,6 +124,13 @@ class FileControllerTest {
     }
 
     @Test
+    void healthEndpointIsUp() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
     void indexPageIsServed() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
