@@ -178,9 +178,9 @@
       const response = await fetch(`/api/files/${transferIdValue}`, {
         headers: { "X-Recipient-Token": recipientToken },
       });
-      const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error((payload && payload.error) || "No se pudo descargar.");
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "No se pudo descargar.");
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
