@@ -1,0 +1,21 @@
+# Copia este archivo como application-local.properties (no se versiona) y rellena
+# tus datos. Arranque:
+#   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+#
+# Proveedor: Brevo (gratis, ~300 correos/día)
+# 1. Crea cuenta en https://www.brevo.com/
+# 2. Verifica el remitente (Senders) con tu correo.
+# 3. SMTP & API → SMTP → Generate a new SMTP key.
+# 4. Pega abajo login, clave SMTP y el from verificado.
+#    Nunca pongas claves reales en este archivo .example (sí en application-local.properties).
+
+app.mail.enabled=true
+app.mail.from=tu-remitente-verificado@ejemplo.com
+app.public-base-url=http://localhost:8080
+
+spring.mail.host=smtp-relay.brevo.com
+spring.mail.port=587
+spring.mail.username=tu-login-brevo@ejemplo.com
+spring.mail.password=PEGAR_AQUI_TU_SMTP_KEY_DE_BREVO
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true

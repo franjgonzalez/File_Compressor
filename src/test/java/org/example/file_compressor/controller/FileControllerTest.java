@@ -136,6 +136,18 @@ class FileControllerTest {
     }
 
     @Test
+    void mailStatusReflectsConfiguration() throws Exception {
+        when(mailService.enabled()).thenReturn(true);
+        mockMvc.perform(get("/api/mail/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true));
+        when(mailService.enabled()).thenReturn(false);
+        mockMvc.perform(get("/api/mail/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+    }
+
+    @Test
     void indexPageIsServed() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())

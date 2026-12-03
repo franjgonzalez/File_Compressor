@@ -8,10 +8,19 @@ HELP.md
 # El wrapper descarga el JAR en el primer uso (ver .mvn/wrapper/maven-wrapper.properties).
 .mvn/wrapper/maven-wrapper.jar
 
-# Secretos y entorno local
+# Secretos y entorno local (nunca versionar claves SMTP, tokens, etc.)
 .env
 .env.*
 !.env.example
+**/application-local.properties
+**/application-*-local.properties
+**/secrets/
+*.pem
+*.p12
+*.jks
+credentials.json
+credentials.*
+!credentials.*.example
 
 # Volcados y logs
 *.log

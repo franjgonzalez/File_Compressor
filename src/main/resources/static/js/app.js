@@ -31,6 +31,10 @@
   const archiveList = document.getElementById("archive-list");
   const archivesStatus = document.getElementById("archives-status");
   const archivesError = document.getElementById("archives-error");
+  const shareModeEmail = document.getElementById("share-mode-email");
+  const mailDisabledHint = document.getElementById("mail-disabled-hint");
+
+  let mailEnabled = false;
 
   /** @type {File[]} */
   let files = [];
@@ -396,7 +400,24 @@
 
   function syncShareModeUi() {
     const email = shareMode() === "email";
-    emailsField.hidden = !email;
+    emailsField.hidden = !email || !mailEnabled;
+  }
+
+  async function loadMailStatus() {
+    try {
+      const response = await fetch("/api/mail/status");
+      const payload = await response.json().catch(() => ({}));
+      mailEnabled = Boolean(payload.enabled);
+    } catch {
+      mailEnabled = false;
+    }
+    shareModeEmail.disabled = !mailEnabled;
+    mailDisabledHint.hidden = mailEnabled;
+    if (!mailEnabled && shareMode() === "email") {
+      const linkOption = job.querySelector('input[name="share-mode"][value="link"]');
+      if (linkOption) linkOption.checked = true;
+    }
+    syncShareModeUi();
   }
 
   job.querySelectorAll('input[name="share-mode"]').forEach((input) => {
@@ -531,7 +552,7 @@
     }
   });
 
-  syncShareModeUi();
+  loadMailStatus();
   render();
   loadArchives();
 })();

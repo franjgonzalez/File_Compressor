@@ -182,13 +182,44 @@ Los límites de tamaño de la UI (`static/js/app.js`) deben coincidir con `sprin
 | `app.storage.min-ttl`                      | `5m`           | Caducidad mínima admitida en `expiresIn` |
 | `app.storage.max-ttl`                      | `7d`           | Caducidad máxima admitida en `expiresIn` |
 | `app.storage.cleanup-interval`             | `15m`          | Intervalo del borrado de caducados |
-| `app.mail.enabled`                         | `false`        | Activa el envío SMTP (`shareMode=email`) |
-| `app.mail.from`                            | `noreply@localhost` | Remitente de los correos |
+| `app.mail.enabled`                         | `false`        | Activa el envío SMTP (`shareMode=email`). Sin esto, la UI desactiva «Enviar por correo» |
+| `app.mail.from`                            | _(vacío)_      | Remitente verificado en Brevo |
 | `app.public-base-url`                      | _(vacío)_      | Base absoluta de los enlaces en el correo; si falta, se deduce de la petición |
-| `spring.mail.host` / `port` / `username` / `password` | `localhost` / `587` / … | SMTP |
+| `spring.mail.*`                            | Brevo SMTP     | Host `smtp-relay.brevo.com:587`; usuario = login Brevo, password = SMTP key |
 | `server.port`                              | `8080`         | Puerto HTTP. Render lo sustituye con `PORT` |
 | `management.endpoints.web.exposure.include`| `health`       | Único endpoint de Actuator publicado: `GET /actuator/health` |
 | `management.health.mail.enabled`           | `false`        | Evita que un SMTP caído tumbe el health check |
+
+### Correo con Brevo (gratis)
+
+No uses contraseñas de aplicación de Gmail. Este proyecto está pensado para [Brevo](https://www.brevo.com/) (plan gratuito, unos 300 correos/día): autenticación con **SMTP key**, TLS y remitente verificado.
+
+1. Crea una cuenta en [Brevo](https://www.brevo.com/).
+2. En **Senders, domains & dedicated IPs** verifica el correo que usarás como remitente.
+3. En **SMTP & API** → **SMTP** genera una **SMTP key** (no la API key HTTP).
+4. **En local:** copia [`application-local.properties.example`](src/main/resources/application-local.properties.example) a `src/main/resources/application-local.properties`, rellena `from`, login Brevo y la SMTP key, y arranca:
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+   Alternativa: variables de entorno (plantilla en [`.env.example`](.env.example)).
+
+5. **En Render:** Environment →:
+
+| Variable | Valor |
+|----------|--------|
+| `APP_MAIL_ENABLED` | `true` |
+| `APP_MAIL_FROM` | el remitente verificado en Brevo |
+| `APP_PUBLIC_BASE_URL` | tu URL pública (p. ej. `https://file-compressor-nx59.onrender.com`) |
+| `SPRING_MAIL_USERNAME` | el login de Brevo (el email de la cuenta) |
+| `SPRING_MAIL_PASSWORD` | la SMTP key |
+| `SPRING_MAIL_HOST` | `smtp-relay.brevo.com` (ya en `render.yaml`) |
+| `SPRING_MAIL_PORT` | `587` |
+| `SPRING_MAIL_SMTP_AUTH` | `true` |
+| `SPRING_MAIL_SMTP_STARTTLS` | `true` |
+
+No subas `application-local.properties` ni la SMTP key al repositorio.
 
 ## Tests
 
@@ -239,7 +270,7 @@ Si ese primer arranque no supera el health check, el ajuste está en el archivo 
 - El token de propietario vive en el `localStorage` del navegador que subió el envío.
 - Destinatarios identificados por correo (modo enlace) o por token personal (modo email).
 - Contraseña opcional y límite de descargas por persona.
-- Envío por SMTP opcional (`app.mail.enabled`); sin configurarlo solo funciona el modo enlace.
+- Envío por SMTP opcional con Brevo (`app.mail.enabled`); sin configurarlo solo funciona el modo enlace.
 - Empaqueta; no descomprime.
 - Caducidad elegida por el remitente (5 minutos–7 días); enlace público en `/d/{id}`.
 - La demo pública usa el disco efímero del contenedor. No hay base de datos ni volumen persistente.

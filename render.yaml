@@ -11,7 +11,7 @@ services:
     envVars:
       - key: APP_STORAGE_DIRECTORY
         value: /tmp/storage
-      # Correo opcional: define estos secrets en el panel de Render para activar el modo email.
+      # Correo con Brevo: APP_MAIL_ENABLED=true + secrets (SMTP key, no contraseña de Gmail).
       - key: APP_MAIL_ENABLED
         value: "false"
       - key: APP_PUBLIC_BASE_URL
@@ -19,9 +19,9 @@ services:
       - key: APP_MAIL_FROM
         sync: false
       - key: SPRING_MAIL_HOST
-        sync: false
+        value: smtp-relay.brevo.com
       - key: SPRING_MAIL_PORT
-        sync: false
+        value: "587"
       - key: SPRING_MAIL_USERNAME
         sync: false
       - key: SPRING_MAIL_PASSWORD

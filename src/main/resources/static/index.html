@@ -77,10 +77,11 @@
           <input type="radio" name="share-mode" value="link" checked>
           Copiar enlace
         </label>
-        <label class="choice">
-          <input type="radio" name="share-mode" value="email">
+        <label class="choice" id="share-mode-email-label">
+          <input id="share-mode-email" type="radio" name="share-mode" value="email">
           Enviar por correo
         </label>
+        <p id="mail-disabled-hint" class="hint" hidden>El envío por correo no está activo. Configura Brevo (`APP_MAIL_ENABLED` y SMTP key) o usa el enlace. Ver README.</p>
         <div id="emails-field" class="name-field" hidden>
           <label for="emails">Correos de los destinatarios</label>
           <textarea id="emails" rows="3" placeholder="ana@ejemplo.com, luis@ejemplo.com" aria-describedby="emails-hint"></textarea>
