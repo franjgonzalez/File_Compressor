@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <!--
+    Página pública de un envío. El id viene de /d/{id} (ShareController); download.js
+    lo lee de la URL y consulta GET /api/files/{id}/entries.
+  -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Descargar envío</title>
+  <meta name="description" content="Descarga un ZIP compartido con un enlace temporal.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23111111' width='32' height='32'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='11' font-weight='700' fill='%23ffffff'%3EZIP%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+
+  <header class="header">
+    <p class="eyebrow">Enlace compartido</p>
+    <h1>Descargar envío</h1>
+    <p class="lede">Quien te envió este enlace ha compartido un ZIP. Puedes ver su contenido y descargarlo mientras el enlace esté vigente.</p>
+  </header>
+
+  <main id="main" class="main">
+    <section class="panel download-panel" aria-live="polite">
+      <p id="status" class="empty" role="status">Cargando envío…</p>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <div id="transfer" hidden>
+        <h2 id="filename"></h2>
+        <p id="meta" class="download-meta"></p>
+        <h3>Contenido</h3>
+        <ul id="entry-list" class="entry-list" role="list"></ul>
+        <div class="download-actions">
+          <a id="download-btn" class="btn" href="#">Descargar ZIP</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/js/download.js" defer></script>
+</body>
+</html>

@@ -2,7 +2,7 @@ package org.example.file_compressor.service;
 
 import org.example.file_compressor.dto.ArchiveContentsResponse;
 import org.example.file_compressor.dto.ArchiveEntry;
-import org.example.file_compressor.dto.CompressResponse;
+import org.example.file_compressor.dto.CreatedTransferResponse;
 import org.example.file_compressor.exception.InvalidUploadException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -74,7 +74,7 @@ public class CompressionService {
      * @param filename  nombre de descarga; vacío o nulo → {@code id.zip}
      * @param expiresIn duración ISO-8601 ({@code PT1H}, {@code P7D}); vacía o nula → TTL por defecto
      */
-    public CompressResponse compress(List<MultipartFile> files, String filename, String expiresIn) {
+    public CreatedTransferResponse compress(List<MultipartFile> files, String filename, String expiresIn) {
         validate(files);
         Duration ttl = ttl(expiresIn);
 
@@ -123,7 +123,12 @@ public class CompressionService {
         } catch (IOException ex) {
             throw new UncheckedIOException("No se pudo leer el contenido del ZIP.", ex);
         }
-        return new ArchiveContentsResponse(archive.metadata().id(), archive.metadata().filename(), entries);
+        return new ArchiveContentsResponse(
+                archive.metadata().id(),
+                archive.metadata().filename(),
+                archive.metadata().sizeBytes(),
+                archive.metadata().expiresAt(),
+                entries);
     }
 
     private void validate(List<MultipartFile> files) {

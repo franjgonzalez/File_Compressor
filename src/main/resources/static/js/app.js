@@ -1,6 +1,6 @@
 /**
- * Cliente de la interfaz. Habla solo con /api/files; no hay estado en el servidor
- * más allá de los ZIP en disco.
+ * Cliente de la interfaz. Habla solo con /api/files; "Mis envíos" vive en
+ * localStorage (id + ownerToken). No hay listado global en el servidor.
  *
  * MAX_FILE / MAX_TOTAL deben coincidir con spring.servlet.multipart.* en
  * application.properties. Aquí se avisa antes de enviar; el servidor valida otra vez.
@@ -24,6 +24,7 @@
    * tiempo, y el servidor rechaza cualquier duración por debajo de MIN_TTL_MS.
    */
   const CUSTOM_MIN_MARGIN_MS = 60 * 1000;
+  const STORAGE_KEY = "file-compressor.transfers";
 
   const picker = document.getElementById("picker");
   const drop = document.getElementById("drop");
@@ -64,6 +65,10 @@
     });
   }
 
+  function shareUrl(id) {
+    return `${window.location.origin}/d/${id}`;
+  }
+
   function setArchivesError(message) {
     if (!message) {
       archivesError.hidden = true;
@@ -75,20 +80,76 @@
   }
 
   /**
-   * Carga GET /api/files y pinta ZIP vigentes con contenido, descarga y borrado.
+   * @returns {{id: string, ownerToken: string, filename: string, sizeBytes: number, expiresAt: string}[]}
+   */
+  function loadStored() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        return [];
+      }
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveStored(items) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  }
+
+  function rememberTransfer(payload) {
+    const items = loadStored().filter((item) => item.id !== payload.id);
+    items.unshift({
+      id: payload.id,
+      ownerToken: payload.ownerToken,
+      filename: payload.filename,
+      sizeBytes: payload.sizeBytes,
+      expiresAt: payload.expiresAt,
+    });
+    saveStored(items);
+  }
+
+  function forgetTransfer(id) {
+    saveStored(loadStored().filter((item) => item.id !== id));
+  }
+
+  /**
+   * Pinta "Mis envíos" desde localStorage. Omite caducados y limpia entradas
+   * que el servidor ya no reconoce (404/410).
    */
   async function loadArchives() {
-    try {
-      const response = await fetch("/api/files");
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload.error || "No se pudo cargar el listado.");
-      }
-      setArchivesError("");
-      renderArchives(payload.items || []);
-    } catch (error) {
-      setArchivesError(error.message);
+    setArchivesError("");
+    const now = Date.now();
+    let items = loadStored().filter((item) => {
+      const expires = Date.parse(item.expiresAt);
+      return Number.isNaN(expires) || expires > now;
+    });
+    if (items.length !== loadStored().length) {
+      saveStored(items);
     }
+
+    const alive = [];
+    for (const item of items) {
+      try {
+        const response = await fetch(`/api/files/${item.id}/entries`);
+        if (response.status === 404 || response.status === 410) {
+          continue;
+        }
+        if (!response.ok) {
+          alive.push(item);
+          continue;
+        }
+        alive.push(item);
+      } catch {
+        alive.push(item);
+      }
+    }
+    if (alive.length !== items.length) {
+      saveStored(alive);
+    }
+    renderArchives(alive);
   }
 
   function renderArchives(items) {
@@ -96,7 +157,7 @@
     const emptyList = items.length === 0;
     archivesStatus.hidden = !emptyList;
     archivesStatus.textContent = emptyList
-      ? "Todavía no hay archivos comprimidos."
+      ? "Todavía no hay envíos en este navegador."
       : "";
     items.forEach((item) => {
       const row = document.createElement("li");
@@ -121,15 +182,43 @@
       remove.type = "button";
       remove.textContent = "Borrar";
       remove.setAttribute("aria-label", `Borrar ${item.filename}`);
-      remove.addEventListener("click", () => deleteArchive(item.id));
+      remove.addEventListener("click", () => deleteArchive(item));
       const entries = document.createElement("ul");
       entries.className = "entry-list";
       entries.hidden = true;
       contents.addEventListener("click", () => toggleEntries(item.id, contents, entries));
+
+      const share = document.createElement("div");
+      share.className = "share-row";
+      const link = document.createElement("input");
+      link.type = "text";
+      link.readOnly = true;
+      link.value = shareUrl(item.id);
+      link.setAttribute("aria-label", `Enlace de ${item.filename}`);
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "Copiar enlace";
+      copy.setAttribute("aria-label", `Copiar enlace de ${item.filename}`);
+      copy.addEventListener("click", () => copyShareLink(link.value, copy));
+
       head.append(name, meta, contents, download, remove);
-      row.append(head, entries);
+      share.append(link, copy);
+      row.append(head, share, entries);
       archiveList.append(row);
     });
+  }
+
+  async function copyShareLink(url, button) {
+    try {
+      await navigator.clipboard.writeText(url);
+      const previous = button.textContent;
+      button.textContent = "Copiado";
+      window.setTimeout(() => {
+        button.textContent = previous;
+      }, 1500);
+    } catch {
+      setArchivesError("No se pudo copiar el enlace. Cópialo a mano del campo.");
+    }
   }
 
   async function toggleEntries(id, button, listEl) {
@@ -142,6 +231,11 @@
     try {
       const response = await fetch(`/api/files/${id}/entries`);
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 404 || response.status === 410) {
+        forgetTransfer(id);
+        await loadArchives();
+        throw new Error(payload.error || "Este envío ya no está disponible.");
+      }
       if (!response.ok) {
         throw new Error(payload.error || "No se pudo leer el contenido del ZIP.");
       }
@@ -171,14 +265,23 @@
     }
   }
 
-  async function deleteArchive(id) {
+  async function deleteArchive(item) {
     setArchivesError("");
-    const response = await fetch(`/api/files/${id}`, { method: "DELETE" });
+    const response = await fetch(`/api/files/${item.id}`, {
+      method: "DELETE",
+      headers: { "X-Owner-Token": item.ownerToken },
+    });
+    if (response.status === 404) {
+      forgetTransfer(item.id);
+      await loadArchives();
+      return;
+    }
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       setArchivesError(payload.error || "No se pudo borrar el ZIP.");
       return;
     }
+    forgetTransfer(item.id);
     await loadArchives();
   }
 
@@ -408,6 +511,7 @@
         throw new Error(payload.error || "No se pudo comprimir. Inténtalo de nuevo.");
       }
 
+      rememberTransfer(payload);
       files = [];
       zipNameTouched = false;
       render();

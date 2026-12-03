@@ -1,6 +1,7 @@
 package org.example.file_compressor.service;
 
 import org.example.file_compressor.dto.CompressResponse;
+import org.example.file_compressor.dto.CreatedTransferResponse;
 import org.example.file_compressor.exception.ArchiveExpiredException;
 import org.example.file_compressor.exception.ArchiveNotFoundException;
 import org.springframework.beans.factory.annotation.Value;
@@ -8,12 +9,17 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +29,9 @@ import java.util.stream.Stream;
 
 /**
  * Disco local. Cada archivo es el par {@code uuid.zip} + {@code uuid.json}.
- * El JSON es el inventario (tamaño, fechas, nombre de descarga); no hay base de datos.
+ * El JSON es el inventario (tamaño, fechas, nombre de descarga, hash del token de
+ * propietario); no hay base de datos. El UUID es la clave pública del enlace; el token
+ * de propietario, que solo se guarda como SHA-256, autoriza el borrado.
  * <p>
  * El sidecar se formatea a mano. UUID, enteros e Instant ISO-8601 no necesitan escape.
  * El nombre de descarga está acotado en {@code CompressionService} para no meter
@@ -34,9 +42,11 @@ import java.util.stream.Stream;
 public class StorageService {
 
     private static final Pattern SIZE_FIELD = Pattern.compile("\"sizeBytes\"\\s*:\\s*(-?\\d+)");
+    private static final String OWNER_TOKEN_HASH = "ownerTokenHash";
 
     private final Path directory;
     private final Clock clock;
+    private final SecureRandom random = new SecureRandom();
 
     /**
      * {@code directory} admite rutas relativas ({@code ./storage}). El directorio se crea al arrancar.
@@ -67,7 +77,7 @@ public class StorageService {
      * desde ahora. {@code filename} es el nombre de descarga; en disco el fichero sigue siendo
      * {@code id.zip}. El rango de {@code ttl} lo valida {@code CompressionService}.
      */
-    public CompressResponse complete(StoredZip stored, String filename, Duration ttl) {
+    public CreatedTransferResponse complete(StoredZip stored, String filename, Duration ttl) {
         try {
             Instant createdAt = Instant.now(clock);
             CompressResponse metadata = new CompressResponse(
@@ -76,8 +86,9 @@ public class StorageService {
                     Files.size(stored.path()),
                     createdAt,
                     createdAt.plus(ttl));
-            writeMetadata(metadata);
-            return metadata;
+            String ownerToken = newOwnerToken();
+            writeMetadata(metadata, hash(ownerToken));
+            return CreatedTransferResponse.of(metadata, ownerToken);
         } catch (IOException ex) {
             throw new UncheckedIOException("No se pudieron guardar los metadatos del ZIP.", ex);
         }
@@ -100,33 +111,27 @@ public class StorageService {
     }
 
     /**
-     * ZIP aún no caducados, más recientes primero.
-     * Omite JSON corrupto y entradas sin el {@code .zip} compañero.
+     * Borra ZIP y metadatos, incluidos los ya caducados, si {@code ownerToken} es el
+     * que se devolvió al crearlo. Token ausente, erróneo o sidecar sin hash → 404:
+     * quien solo tiene el enlace no distingue «no es tuyo» de «no existe».
      */
-    public List<CompressResponse> listActive() {
-        try (Stream<Path> stream = Files.list(directory)) {
-            return stream
-                    .filter(path -> path.getFileName().toString().endsWith(".json"))
-                    .map(this::readMetadata)
-                    .flatMap(Optional::stream)
-                    .filter(this::isActive)
-                    .filter(metadata -> Files.isRegularFile(zipPath(metadata.id())))
-                    .sorted(Comparator.comparing(CompressResponse::createdAt).reversed())
-                    .toList();
-        } catch (IOException ex) {
-            throw new UncheckedIOException("No se pudo listar el almacenamiento.", ex);
-        }
-    }
-
-    /**
-     * Borra ZIP y metadatos, incluidos los ya caducados (el listado no los muestra,
-     * pero DELETE sigue siendo válido para vaciar disco a mano).
-     */
-    public void delete(String id) {
+    public void delete(String id, String ownerToken) {
         String parsed = parseId(id);
         Path zip = zipPath(parsed);
         Path meta = metaPath(parsed);
-        if (!Files.exists(zip) && !Files.exists(meta)) {
+        if (ownerToken == null || ownerToken.isBlank()) {
+            throw new ArchiveNotFoundException(id);
+        }
+        String expected;
+        try {
+            expected = optionalText(Files.readString(meta), OWNER_TOKEN_HASH)
+                    .orElseThrow(() -> new ArchiveNotFoundException(id));
+        } catch (IOException ex) {
+            throw new ArchiveNotFoundException(id);
+        }
+        if (!MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.US_ASCII),
+                hash(ownerToken).getBytes(StandardCharsets.US_ASCII))) {
             throw new ArchiveNotFoundException(id);
         }
         try {
@@ -168,17 +173,39 @@ public class StorageService {
         }
     }
 
-    private void writeMetadata(CompressResponse metadata) throws IOException {
-        // Sin escape: id y fechas son ISO/UUID; filename ya pasó el alfabeto seguro.
+    private void writeMetadata(CompressResponse metadata, String ownerTokenHash) throws IOException {
+        // Sin escape: id y fechas son ISO/UUID, el hash es hexadecimal y filename ya pasó el alfabeto seguro.
         String json = """
-                {"id":"%s","filename":"%s","sizeBytes":%d,"createdAt":"%s","expiresAt":"%s"}
+                {"id":"%s","filename":"%s","sizeBytes":%d,"createdAt":"%s","expiresAt":"%s","ownerTokenHash":"%s"}
                 """.formatted(
                 metadata.id(),
                 metadata.filename(),
                 metadata.sizeBytes(),
                 metadata.createdAt(),
-                metadata.expiresAt());
+                metadata.expiresAt(),
+                ownerTokenHash);
         Files.writeString(metaPath(metadata.id()), json);
+    }
+
+    /** 256 bits aleatorios en Base64 URL sin relleno: cabe en una cabecera sin escapar. */
+    private String newOwnerToken() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * SHA-256 en hexadecimal. Basta un hash sin sal: el token es aleatorio de 256 bits,
+     * no una contraseña elegida por una persona.
+     */
+    private static String hash(String ownerToken) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(ownerToken.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no disponible.", ex);
+        }
     }
 
     private CompressResponse requireMetadata(String id) {
@@ -207,11 +234,13 @@ public class StorageService {
     }
 
     private static String text(String json, String key) {
+        return optionalText(json, key)
+                .orElseThrow(() -> new IllegalArgumentException("Falta el campo " + key));
+    }
+
+    private static Optional<String> optionalText(String json, String key) {
         Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
-        if (!matcher.find()) {
-            throw new IllegalArgumentException("Falta el campo " + key);
-        }
-        return matcher.group(1);
+        return matcher.find() ? Optional.of(matcher.group(1)) : Optional.empty();
     }
 
     private static String number(String json) {

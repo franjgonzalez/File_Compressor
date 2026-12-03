@@ -235,10 +235,16 @@ class FileControllerTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+        long sizeBytes = ((Number) com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.sizeBytes")).longValue();
+        String expiresAt = com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.expiresAt");
 
         mockMvc.perform(get("/api/files/" + id + "/entries"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.sizeBytes").value(sizeBytes))
+                .andExpect(jsonPath("$.expiresAt").value(expiresAt))
                 .andExpect(jsonPath("$.entries[0].name").value("notes.txt"))
                 .andExpect(jsonPath("$.entries[0].sizeBytes").value(4))
                 .andExpect(jsonPath("$.entries[1].name").value("data.csv"))
@@ -253,60 +259,90 @@ class FileControllerTest {
 
     @Test
     void entriesExpiredArchiveReturns410() throws Exception {
-        String id = compressSample();
-        expire(id);
+        Created sample = compressSample();
+        expire(sample.id());
 
-        mockMvc.perform(get("/api/files/" + id + "/entries"))
+        mockMvc.perform(get("/api/files/" + sample.id() + "/entries"))
                 .andExpect(status().isGone());
     }
 
     @Test
-    void listIncludesCompressedArchive() throws Exception {
-        String id = compressSample();
+    void compressReturnsOwnerTokenOnceAndStoresOnlyHash() throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ownerToken").isNotEmpty())
+                .andReturn();
 
-        mockMvc.perform(get("/api/files"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value(id))
-                .andExpect(jsonPath("$.items[0].expiresAt").isNotEmpty());
+        String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+        String ownerToken = com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.ownerToken");
+        String sidecar = Files.readString(tempDir.resolve(id + ".json"));
+        assertThat(sidecar).contains("ownerTokenHash");
+        assertThat(sidecar).doesNotContain(ownerToken);
     }
 
     @Test
-    void deleteRemovesArchive() throws Exception {
-        String id = compressSample();
+    void listEndpointIsGone() throws Exception {
+        compressSample();
+        mockMvc.perform(get("/api/files")).andExpect(status().isNotFound());
+    }
 
-        mockMvc.perform(delete("/api/files/" + id))
+    @Test
+    void deleteWithOwnerTokenRemovesArchive() throws Exception {
+        Created sample = compressSample();
+
+        mockMvc.perform(delete("/api/files/" + sample.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, sample.ownerToken()))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/files/" + id))
+        mockMvc.perform(get("/api/files/" + sample.id()))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/files"))
-                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void deleteWithoutOwnerTokenReturns404() throws Exception {
+        Created sample = compressSample();
+
+        mockMvc.perform(delete("/api/files/" + sample.id()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/files/" + sample.id()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void deleteWithWrongOwnerTokenReturns404() throws Exception {
+        Created sample = compressSample();
+
+        mockMvc.perform(delete("/api/files/" + sample.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, "token-incorrecto"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/files/" + sample.id()))
+                .andExpect(status().isOk());
     }
 
     @Test
     void deleteUnknownIdReturns404() throws Exception {
-        mockMvc.perform(delete("/api/files/" + UUID.randomUUID()))
+        mockMvc.perform(delete("/api/files/" + UUID.randomUUID())
+                        .header(FileController.OWNER_TOKEN_HEADER, "cualquier-token"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void downloadExpiredArchiveReturns410AndDropsFromList() throws Exception {
-        String id = compressSample();
-        expire(id);
+    void downloadExpiredArchiveReturns410() throws Exception {
+        Created sample = compressSample();
+        expire(sample.id());
 
-        mockMvc.perform(get("/api/files/" + id))
+        mockMvc.perform(get("/api/files/" + sample.id()))
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("El archivo comprimido ha caducado:")));
-        mockMvc.perform(get("/api/files"))
-                .andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test
     void deleteExpiredRemovesFilesFromDisk() throws Exception {
-        String id = compressSample();
-        expire(id);
+        Created sample = compressSample();
+        expire(sample.id());
 
         assertThat(storageService.deleteExpired()).isEqualTo(1);
-        mockMvc.perform(get("/api/files/" + id))
+        mockMvc.perform(get("/api/files/" + sample.id()))
                 .andExpect(status().isNotFound());
     }
 
@@ -315,6 +351,18 @@ class FileControllerTest {
         mockMvc.perform(get("/api/files/" + UUID.randomUUID()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("No se encontró el archivo comprimido:")));
+    }
+
+    @Test
+    void sharePageIsServed() throws Exception {
+        String id = UUID.randomUUID().toString();
+        mockMvc.perform(get("/d/" + id))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/download.html"));
+        mockMvc.perform(get("/download.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("download.js")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Descargar ZIP")));
     }
 
     private static MockMultipartFile sampleFile() {
@@ -329,11 +377,17 @@ class FileControllerTest {
                 Instant.parse(com.jayway.jsonpath.JsonPath.read(json, "$.expiresAt")));
     }
 
-    private String compressSample() throws Exception {
+    private Created compressSample() throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
                 .andExpect(status().isCreated())
                 .andReturn();
-        return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+        String json = result.getResponse().getContentAsString();
+        return new Created(
+                com.jayway.jsonpath.JsonPath.read(json, "$.id"),
+                com.jayway.jsonpath.JsonPath.read(json, "$.ownerToken"));
+    }
+
+    private record Created(String id, String ownerToken) {
     }
 
     /**
