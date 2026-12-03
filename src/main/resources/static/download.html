@@ -2,8 +2,8 @@
 <html lang="es">
 <head>
   <!--
-    Página pública de un envío. El id viene de /d/{id} (ShareController); download.js
-    lo lee de la URL y consulta GET /api/files/{id}/entries.
+    Página pública de un envío. El id viene de /d/{id}; el token de destinatario
+    puede venir en ?t= (correo) o tras POST /access con email (+ contraseña).
   -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,7 +21,7 @@
   <header class="header">
     <p class="eyebrow">Enlace compartido</p>
     <h1>Descargar envío</h1>
-    <p class="lede">Quien te envió este enlace ha compartido un ZIP. Puedes ver su contenido y descargarlo mientras el enlace esté vigente.</p>
+    <p class="lede">Identifícate con tu correo (y la contraseña si la pidieron) para ver el contenido y descargar.</p>
   </header>
 
   <main id="main" class="main">
@@ -29,13 +29,30 @@
       <p id="status" class="empty" role="status">Cargando envío…</p>
       <p id="error" class="error" role="alert" hidden></p>
 
+      <form id="gate" class="gate" hidden>
+        <h2 id="gate-title">Desbloquear envío</h2>
+        <p id="gate-meta" class="download-meta"></p>
+        <div id="email-field" class="name-field">
+          <label for="access-email">Tu correo</label>
+          <input id="access-email" type="email" autocomplete="email" required>
+        </div>
+        <div id="password-field" class="name-field" hidden>
+          <label for="access-password">Contraseña</label>
+          <input id="access-password" type="password" autocomplete="current-password">
+        </div>
+        <p id="gate-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="access-btn" class="btn" type="submit">Continuar</button>
+        </div>
+      </form>
+
       <div id="transfer" hidden>
         <h2 id="filename"></h2>
         <p id="meta" class="download-meta"></p>
         <h3>Contenido</h3>
         <ul id="entry-list" class="entry-list" role="list"></ul>
         <div class="download-actions">
-          <a id="download-btn" class="btn" href="#">Descargar ZIP</a>
+          <button id="download-btn" class="btn" type="button">Descargar ZIP</button>
         </div>
       </div>
     </section>

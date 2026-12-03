@@ -3,11 +3,8 @@ package org.example.file_compressor.dto;
 import java.time.Instant;
 
 /**
- * Respuesta 201 de compress: los metadatos públicos de {@link CompressResponse} más el
- * token de propietario. Es la única vez que el token sale del servidor; en disco solo
- * queda su hash.
- *
- * @param ownerToken secreto que autoriza {@code DELETE} en la cabecera {@code X-Owner-Token}
+ * Respuesta 201 de compress: metadatos públicos, token de propietario y resumen del envío.
+ * El token de propietario solo sale aquí; en disco queda su hash.
  */
 public record CreatedTransferResponse(
         String id,
@@ -15,16 +12,30 @@ public record CreatedTransferResponse(
         long sizeBytes,
         Instant createdAt,
         Instant expiresAt,
-        String ownerToken
+        String ownerToken,
+        String shareMode,
+        boolean passwordProtected,
+        int maxDownloadsPerPerson,
+        int emailsSent
 ) {
 
-    public static CreatedTransferResponse of(CompressResponse metadata, String ownerToken) {
+    public static CreatedTransferResponse of(
+            CompressResponse metadata,
+            String ownerToken,
+            String shareMode,
+            boolean passwordProtected,
+            int maxDownloadsPerPerson,
+            int emailsSent) {
         return new CreatedTransferResponse(
                 metadata.id(),
                 metadata.filename(),
                 metadata.sizeBytes(),
                 metadata.createdAt(),
                 metadata.expiresAt(),
-                ownerToken);
+                ownerToken,
+                shareMode,
+                passwordProtected,
+                maxDownloadsPerPerson,
+                emailsSent);
     }
 }

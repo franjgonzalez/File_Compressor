@@ -1,28 +1,13 @@
 /**
- * Cliente de la interfaz. Habla solo con /api/files; "Mis envíos" vive en
- * localStorage (id + ownerToken). No hay listado global en el servidor.
- *
- * MAX_FILE / MAX_TOTAL deben coincidir con spring.servlet.multipart.* en
- * application.properties. Aquí se avisa antes de enviar; el servidor valida otra vez.
- *
- * Los nombres de fichero se pintan con textContent (nunca innerHTML) para no
- * interpretar HTML del nombre. zipNameTouched evita pisar un nombre que el
- * usuario ya ha editado cuando se añaden o quitan archivos.
+ * Cliente del remitente. "Mis envíos" en localStorage (id + ownerToken).
+ * El propietario usa X-Owner-Token para ver, descargar y borrar.
  */
 (() => {
-  /** @const {number} 10 MB — mismo valor que spring.servlet.multipart.max-file-size */
   const MAX_FILE = 10 * 1024 * 1024;
-  /** @const {number} 50 MB — mismo valor que spring.servlet.multipart.max-request-size */
   const MAX_TOTAL = 50 * 1024 * 1024;
   const DEFAULT_ZIP_NAME = "archivo.zip";
-  /** @const {number} 5 min — mismo valor que app.storage.min-ttl */
   const MIN_TTL_MS = 5 * 60 * 1000;
-  /** @const {number} 7 días — mismo valor que app.storage.max-ttl */
   const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-  /**
-   * Margen del mínimo del selector personalizado: entre elegir la fecha y enviar pasa
-   * tiempo, y el servidor rechaza cualquier duración por debajo de MIN_TTL_MS.
-   */
   const CUSTOM_MIN_MARGIN_MS = 60 * 1000;
   const STORAGE_KEY = "file-compressor.transfers";
 
@@ -39,6 +24,10 @@
   const expiry = document.getElementById("expiry");
   const expiryCustomField = document.getElementById("expiry-custom-field");
   const expiryCustom = document.getElementById("expiry-custom");
+  const emailsField = document.getElementById("emails-field");
+  const emailsInput = document.getElementById("emails");
+  const passwordInput = document.getElementById("password");
+  const maxDownloadsInput = document.getElementById("max-downloads");
   const archiveList = document.getElementById("archive-list");
   const archivesStatus = document.getElementById("archives-status");
   const archivesError = document.getElementById("archives-error");
@@ -49,24 +38,22 @@
   let zipNameTouched = false;
 
   function formatBytes(bytes) {
-    if (bytes < 1024) {
-      return `${bytes} B`;
-    }
-    if (bytes < 1024 * 1024) {
-      return `${(bytes / 1024).toFixed(1)} KB`;
-    }
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   function formatWhen(iso) {
-    return new Date(iso).toLocaleString("es-ES", {
-      dateStyle: "short",
-      timeStyle: "short",
-    });
+    return new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
   }
 
   function shareUrl(id) {
     return `${window.location.origin}/d/${id}`;
+  }
+
+  function shareMode() {
+    const selected = job.querySelector('input[name="share-mode"]:checked');
+    return selected ? selected.value : "link";
   }
 
   function setArchivesError(message) {
@@ -79,15 +66,10 @@
     archivesError.textContent = message;
   }
 
-  /**
-   * @returns {{id: string, ownerToken: string, filename: string, sizeBytes: number, expiresAt: string}[]}
-   */
   function loadStored() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        return [];
-      }
+      if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -107,6 +89,10 @@
       filename: payload.filename,
       sizeBytes: payload.sizeBytes,
       expiresAt: payload.expiresAt,
+      shareMode: payload.shareMode,
+      passwordProtected: payload.passwordProtected,
+      maxDownloadsPerPerson: payload.maxDownloadsPerPerson,
+      emailsSent: payload.emailsSent,
     });
     saveStored(items);
   }
@@ -115,10 +101,10 @@
     saveStored(loadStored().filter((item) => item.id !== id));
   }
 
-  /**
-   * Pinta "Mis envíos" desde localStorage. Omite caducados y limpia entradas
-   * que el servidor ya no reconoce (404/410).
-   */
+  function ownerHeaders(item) {
+    return { "X-Owner-Token": item.ownerToken };
+  }
+
   async function loadArchives() {
     setArchivesError("");
     const now = Date.now();
@@ -126,29 +112,19 @@
       const expires = Date.parse(item.expiresAt);
       return Number.isNaN(expires) || expires > now;
     });
-    if (items.length !== loadStored().length) {
-      saveStored(items);
-    }
+    if (items.length !== loadStored().length) saveStored(items);
 
     const alive = [];
     for (const item of items) {
       try {
-        const response = await fetch(`/api/files/${item.id}/entries`);
-        if (response.status === 404 || response.status === 410) {
-          continue;
-        }
-        if (!response.ok) {
-          alive.push(item);
-          continue;
-        }
+        const response = await fetch(`/api/files/${item.id}/share-info`);
+        if (response.status === 404 || response.status === 410) continue;
         alive.push(item);
       } catch {
         alive.push(item);
       }
     }
-    if (alive.length !== items.length) {
-      saveStored(alive);
-    }
+    if (alive.length !== items.length) saveStored(alive);
     renderArchives(alive);
   }
 
@@ -156,9 +132,7 @@
     archiveList.replaceChildren();
     const emptyList = items.length === 0;
     archivesStatus.hidden = !emptyList;
-    archivesStatus.textContent = emptyList
-      ? "Todavía no hay envíos en este navegador."
-      : "";
+    archivesStatus.textContent = emptyList ? "Todavía no hay envíos en este navegador." : "";
     items.forEach((item) => {
       const row = document.createElement("li");
       const head = document.createElement("div");
@@ -168,25 +142,32 @@
       name.textContent = item.filename;
       const meta = document.createElement("span");
       meta.className = "size";
-      meta.textContent = `${formatBytes(item.sizeBytes)} · caduca ${formatWhen(item.expiresAt)}`;
+      const extras = [
+        formatBytes(item.sizeBytes),
+        `caduca ${formatWhen(item.expiresAt)}`,
+        `${item.maxDownloadsPerPerson || "?"} desc./persona`,
+      ];
+      if (item.passwordProtected) extras.push("con contraseña");
+      if (item.shareMode === "email") extras.push(`${item.emailsSent || 0} correo(s)`);
+      meta.textContent = extras.join(" · ");
+
       const contents = document.createElement("button");
       contents.type = "button";
       contents.textContent = "Contenido";
       contents.setAttribute("aria-expanded", "false");
-      contents.setAttribute("aria-label", `Ver contenido de ${item.filename}`);
-      const download = document.createElement("a");
-      download.href = `/api/files/${item.id}`;
-      download.setAttribute("download", item.filename);
+      const download = document.createElement("button");
+      download.type = "button";
       download.textContent = "Descargar";
+      download.addEventListener("click", () => downloadAsOwner(item));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Borrar";
-      remove.setAttribute("aria-label", `Borrar ${item.filename}`);
       remove.addEventListener("click", () => deleteArchive(item));
       const entries = document.createElement("ul");
       entries.className = "entry-list";
       entries.hidden = true;
-      contents.addEventListener("click", () => toggleEntries(item.id, contents, entries));
+      contents.addEventListener("click", () => toggleEntries(item, contents, entries));
+      head.append(name, meta, contents, download, remove);
 
       const share = document.createElement("div");
       share.className = "share-row";
@@ -198,11 +179,9 @@
       const copy = document.createElement("button");
       copy.type = "button";
       copy.textContent = "Copiar enlace";
-      copy.setAttribute("aria-label", `Copiar enlace de ${item.filename}`);
       copy.addEventListener("click", () => copyShareLink(link.value, copy));
-
-      head.append(name, meta, contents, download, remove);
       share.append(link, copy);
+
       row.append(head, share, entries);
       archiveList.append(row);
     });
@@ -213,15 +192,13 @@
       await navigator.clipboard.writeText(url);
       const previous = button.textContent;
       button.textContent = "Copiado";
-      window.setTimeout(() => {
-        button.textContent = previous;
-      }, 1500);
+      window.setTimeout(() => { button.textContent = previous; }, 1500);
     } catch {
       setArchivesError("No se pudo copiar el enlace. Cópialo a mano del campo.");
     }
   }
 
-  async function toggleEntries(id, button, listEl) {
+  async function toggleEntries(item, button, listEl) {
     if (!listEl.hidden) {
       listEl.hidden = true;
       button.setAttribute("aria-expanded", "false");
@@ -229,16 +206,14 @@
     }
     setArchivesError("");
     try {
-      const response = await fetch(`/api/files/${id}/entries`);
+      const response = await fetch(`/api/files/${item.id}/entries`, { headers: ownerHeaders(item) });
       const payload = await response.json().catch(() => ({}));
       if (response.status === 404 || response.status === 410) {
-        forgetTransfer(id);
+        forgetTransfer(item.id);
         await loadArchives();
         throw new Error(payload.error || "Este envío ya no está disponible.");
       }
-      if (!response.ok) {
-        throw new Error(payload.error || "No se pudo leer el contenido del ZIP.");
-      }
+      if (!response.ok) throw new Error(payload.error || "No se pudo leer el contenido del ZIP.");
       listEl.replaceChildren();
       const entries = payload.entries || [];
       if (entries.length === 0) {
@@ -265,11 +240,31 @@
     }
   }
 
+  async function downloadAsOwner(item) {
+    setArchivesError("");
+    try {
+      const response = await fetch(`/api/files/${item.id}`, { headers: ownerHeaders(item) });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "No se pudo descargar.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setArchivesError(error.message);
+    }
+  }
+
   async function deleteArchive(item) {
     setArchivesError("");
     const response = await fetch(`/api/files/${item.id}`, {
       method: "DELETE",
-      headers: { "X-Owner-Token": item.ownerToken },
+      headers: ownerHeaders(item),
     });
     if (response.status === 404) {
       forgetTransfer(item.id);
@@ -299,10 +294,6 @@
     errorBox.textContent = message;
   }
 
-  /**
-   * Pinta la lista y habilita o no el botón de comprimir.
-   * Los nombres se asignan con textContent (no innerHTML) para no interpretar HTML del fichero.
-   */
   function render() {
     list.replaceChildren();
     files.forEach((file, index) => {
@@ -316,7 +307,6 @@
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Quitar";
-      remove.setAttribute("aria-label", `Quitar ${file.name}`);
       remove.addEventListener("click", () => {
         files.splice(index, 1);
         setError("");
@@ -325,7 +315,6 @@
       row.append(name, size, remove);
       list.append(row);
     });
-
     const count = files.length;
     const hasFiles = count > 0;
     empty.hidden = hasFiles;
@@ -334,7 +323,7 @@
     listMeta.textContent = hasFiles
       ? `${count} archivo${count === 1 ? "" : "s"} · ${formatBytes(totalBytes())}`
       : "Ningún archivo todavía";
-    syncZipName();
+    if (!zipNameTouched) zipName.value = suggestedZipName();
   }
 
   function suggestedZipName() {
@@ -347,23 +336,13 @@
         .trim();
       return `${stem || "archivo"}.zip`;
     }
-    if (files.length > 1) {
-      return "archivos.zip";
-    }
+    if (files.length > 1) return "archivos.zip";
     return DEFAULT_ZIP_NAME;
-  }
-
-  function syncZipName() {
-    if (!zipNameTouched) {
-      zipName.value = suggestedZipName();
-    }
   }
 
   function addFiles(fileList) {
     const incoming = Array.from(fileList);
-    if (incoming.length === 0) {
-      return;
-    }
+    if (incoming.length === 0) return;
     for (const file of incoming) {
       if (file.size === 0) {
         setError(`“${file.name}” está vacío y no se puede comprimir.`);
@@ -384,7 +363,6 @@
     render();
   }
 
-  /** Valor para input[type=datetime-local]: hora local, sin segundos ni zona. */
   function toLocalInputValue(date) {
     const pad = (n) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
@@ -405,26 +383,25 @@
     }
   }
 
-  /**
-   * Duración ISO-8601 para el campo expiresIn. La fecha personalizada se envía como
-   * segundos desde ahora (PT{n}S): el servidor calcula expiresAt con su propio reloj.
-   */
   function expiresIn() {
-    if (expiry.value !== "custom") {
-      return expiry.value;
-    }
-    if (!expiryCustom.value) {
-      throw new Error("Elige la fecha y hora de caducidad.");
-    }
+    if (expiry.value !== "custom") return expiry.value;
+    if (!expiryCustom.value) throw new Error("Elige la fecha y hora de caducidad.");
     const ms = new Date(expiryCustom.value).getTime() - Date.now();
     if (Number.isNaN(ms) || ms < MIN_TTL_MS) {
       throw new Error("La caducidad debe ser al menos dentro de 5 minutos.");
     }
-    if (ms > MAX_TTL_MS) {
-      throw new Error("La caducidad no puede superar los 7 días.");
-    }
+    if (ms > MAX_TTL_MS) throw new Error("La caducidad no puede superar los 7 días.");
     return `PT${Math.floor(ms / 1000)}S`;
   }
+
+  function syncShareModeUi() {
+    const email = shareMode() === "email";
+    emailsField.hidden = !email;
+  }
+
+  job.querySelectorAll('input[name="share-mode"]').forEach((input) => {
+    input.addEventListener("change", syncShareModeUi);
+  });
 
   expiry.addEventListener("change", () => {
     const custom = expiry.value === "custom";
@@ -435,13 +412,10 @@
     }
   });
 
-  zipName.addEventListener("input", () => {
-    zipNameTouched = true;
-  });
+  zipName.addEventListener("input", () => { zipNameTouched = true; });
 
   picker.addEventListener("change", () => {
     addFiles(picker.files);
-    // Permite volver a elegir el mismo fichero en una segunda selección.
     picker.value = "";
   });
 
@@ -451,17 +425,13 @@
       drop.classList.add("is-hot");
     });
   });
-
   ["dragleave", "drop"].forEach((type) => {
     drop.addEventListener(type, (event) => {
       event.preventDefault();
       drop.classList.remove("is-hot");
     });
   });
-
-  drop.addEventListener("drop", (event) => {
-    addFiles(event.dataTransfer.files);
-  });
+  drop.addEventListener("drop", (event) => addFiles(event.dataTransfer.files));
 
   clearBtn.addEventListener("click", () => {
     files = [];
@@ -485,35 +455,49 @@
       return;
     }
 
+    const maxDownloads = Number(maxDownloadsInput.value);
+    if (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 100) {
+      setError("El límite de descargas por persona debe ser un entero entre 1 y 100.");
+      return;
+    }
+
+    const mode = shareMode();
+    const password = passwordInput.value;
+    if (password && (password.length < 4 || password.length > 72)) {
+      setError("La contraseña debe tener entre 4 y 72 caracteres.");
+      return;
+    }
+    if (mode === "email" && !emailsInput.value.trim()) {
+      setError("Indica al menos un correo electrónico.");
+      return;
+    }
+
     const body = new FormData();
-    // El API espera el campo "files" (mismo nombre en FileController).
     files.forEach((file) => body.append("files", file, file.name));
     const name = zipName.value.trim();
-    if (name) {
-      body.append("filename", name);
-    }
+    if (name) body.append("filename", name);
     body.append("expiresIn", ttl);
+    body.append("shareMode", mode);
+    body.append("maxDownloadsPerPerson", String(maxDownloads));
+    if (password) body.append("password", password);
+    if (mode === "email") body.append("emails", emailsInput.value.trim());
 
     compressing = true;
     compressBtn.disabled = true;
     compressBtn.setAttribute("aria-busy", "true");
-    compressBtn.textContent = "Comprimiendo…";
+    compressBtn.textContent = "Creando envío…";
     job.setAttribute("aria-busy", "true");
     setError("");
 
     try {
-      const response = await fetch("/api/files/compress", {
-        method: "POST",
-        body,
-      });
+      const response = await fetch("/api/files/compress", { method: "POST", body });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload.error || "No se pudo comprimir. Inténtalo de nuevo.");
-      }
+      if (!response.ok) throw new Error(payload.error || "No se pudo crear el envío.");
 
       rememberTransfer(payload);
       files = [];
       zipNameTouched = false;
+      passwordInput.value = "";
       render();
       await loadArchives();
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -526,12 +510,13 @@
     } finally {
       compressing = false;
       compressBtn.removeAttribute("aria-busy");
-      compressBtn.textContent = "2. Comprimir a ZIP";
+      compressBtn.textContent = "2. Crear envío";
       job.removeAttribute("aria-busy");
       compressBtn.disabled = files.length === 0;
     }
   });
 
+  syncShareModeUi();
   render();
   loadArchives();
 })();

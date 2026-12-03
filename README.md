@@ -43,12 +43,19 @@ La interfaz se sirve en `/`. La página pública de un envío es `/d/{id}`. Los 
 2. Arrastrar o seleccionar los archivos (hasta 10 MB por archivo y 50 MB por petición).
 3. Indicar el nombre del ZIP si no sirve el sugerido.
 4. Elegir la caducidad: 1 hora, 1 día (por defecto), 3 días, 7 días o una fecha y hora personalizada (entre 5 minutos y 7 días).
-5. Pulsar **Comprimir a ZIP**.
-6. En **Mis envíos**, copiar el enlace `/d/{id}` y enviarlo. Solo este navegador guarda el token para borrar.
+5. Elegir **Copiar enlace** o **Enviar por correo** (hasta 20 destinatarios; requiere SMTP configurado).
+6. Opcional: contraseña (4–72 caracteres) y límite de descargas por persona (1–100, por defecto 5).
+7. Pulsar **Crear envío**. En **Mis envíos** puedes copiar el enlace, ver el contenido, descargar o borrar. Solo este navegador guarda el token de propietario.
 
 ### Enlace compartido (destinatario)
 
-Abrir `https://…/d/{id}`. La página muestra el nombre del envío, el tamaño, cuándo caduca, la lista de ficheros y un botón de descarga. No hace falta token: quien solo tiene el enlace no puede borrar.
+Abrir `https://…/d/{id}` (o el enlace personal del correo, con `?t=…`).
+
+1. Si el envío es por enlace, indicar el correo (identifica a la persona para el límite de descargas).
+2. Si hay contraseña, introducirla.
+3. Ver el contenido y descargar. Cada descarga cuenta para ese destinatario; al agotar el límite responde 429.
+
+Quien solo tiene el enlace no puede borrar el envío.
 
 ### API
 
@@ -58,8 +65,12 @@ Abrir `https://…/d/{id}`. La página muestra el nombre del envío, el tamaño,
 
 - `Content-Type: multipart/form-data`
 - Campo `files`: uno o varios archivos
-- Campo `filename` (opcional): nombre de descarga. Si falta, se usa `{id}.zip`. Solo letras, números, espacios, puntos y guiones; se añade `.zip` si no está.
-- Campo `expiresIn` (opcional): duración ISO-8601 (`PT1H`, `P1D`, `P7D`, `PT5400S`…). Si falta, se usa `app.storage.ttl` (24 h). Debe estar entre `app.storage.min-ttl` y `app.storage.max-ttl`.
+- Campo `filename` (opcional): nombre de descarga. Si falta, se usa `{id}.zip`.
+- Campo `expiresIn` (opcional): duración ISO-8601 (`PT1H`, `P1D`, `P7D`…). Por defecto `app.storage.ttl`.
+- Campo `shareMode`: `link` (por defecto) o `email`
+- Campo `emails`: obligatorio si `shareMode=email` (lista o texto separado por comas)
+- Campo `password` (opcional)
+- Campo `maxDownloadsPerPerson` (opcional, por defecto 5; rango 1–100)
 
 Respuesta `201 Created`:
 
@@ -70,73 +81,70 @@ Respuesta `201 Created`:
   "sizeBytes": 166,
   "createdAt": "2026-09-11T08:00:00Z",
   "expiresAt": "2026-09-12T08:00:00Z",
-  "ownerToken": "…"
+  "ownerToken": "…",
+  "shareMode": "link",
+  "passwordProtected": false,
+  "maxDownloadsPerPerson": 5,
+  "emailsSent": 0
 }
 ```
 
-`ownerToken` solo aparece en esta respuesta. En disco se guarda su hash SHA-256. Cabecera `Location: /api/files/{id}`.
+`ownerToken` solo aparece aquí (hash en disco). Cabecera `Location: /api/files/{id}`.
 
-#### Descargar
+#### Info pública
 
-`GET /api/files/{id}`
+`GET /api/files/{id}/share-info` → nombre, tamaño, caducidad, si hay contraseña, modo y límite. Sin listar ficheros.
 
-- `Content-Type: application/zip`
-- `Content-Disposition: attachment` con el nombre de descarga (`filename` y `filename*`)
-- En disco el fichero sigue siendo `{id}.zip`
-- `410 Gone` si el ZIP ha caducado
+#### Acceso de destinatario
 
-#### Contenido
+`POST /api/files/{id}/access` con JSON `{ "email", "password", "recipientToken" }` → `{ "recipientToken", "downloadsRemaining" }`.
 
-`GET /api/files/{id}/entries`
+- Modo `link`: el correo identifica (o crea) al destinatario.
+- Modo `email`: solo correos invitados, o el `recipientToken` del enlace personal.
+- Contraseña incorrecta → 401; no invitado → 403; límite agotado → 429.
 
-```json
-{
-  "id": "c2220009-9286-4859-8fbd-77bae307e895",
-  "filename": "informe.zip",
-  "sizeBytes": 166,
-  "expiresAt": "2026-09-12T08:00:00Z",
-  "entries": [
-    { "name": "informe.pdf", "sizeBytes": 12040 },
-    { "name": "anexo.csv", "sizeBytes": 832 }
-  ]
-}
-```
+#### Descargar / contenido
 
-`404` si no existe; `410` si ha caducado. La página `/d/{id}` usa este endpoint.
+`GET /api/files/{id}` y `GET /api/files/{id}/entries` exigen:
+
+- `X-Owner-Token` (remitente; sin límite de descargas), o
+- `X-Recipient-Token` (destinatario; la descarga consume una unidad del límite)
+
+`410` si caducó; `401`/`403`/`429` según el caso.
 
 #### Página de descarga
 
-`GET /d/{id}` → sirve `download.html`. El estado del envío lo resuelve el cliente con el API.
+`GET /d/{id}` → `download.html`. El cliente usa `share-info`, `access`, `entries` y la descarga.
 
 #### Borrar
 
-`DELETE /api/files/{id}` con cabecera `X-Owner-Token: {ownerToken}` → `204 No Content`
-
-También elimina un ZIP ya caducado. `404` si el identificador no existe, falta el token o no coincide (misma respuesta para no filtrar información).
-
-No hay `GET /api/files`: no hay listado global de envíos.
+`DELETE /api/files/{id}` con `X-Owner-Token` → `204`. Sin token o token erróneo → `404`.
 
 #### Errores
 
 Cuerpo: `{ "error": "mensaje" }`.
 
-| Situación                                                              | HTTP |
-|------------------------------------------------------------------------|------|
-| Petición sin archivos, ficheros vacíos, nombre de ZIP o `expiresIn` no válido | 400 |
-| Identificador inexistente o no válido; token de propietario ausente o erróneo | 404 |
-| ZIP caducado                                                           | 410 |
-| Tamaño por encima del límite configurado                               | 413 |
+| Situación | HTTP |
+|-----------|------|
+| Validación de subida, caducidad, correo, contraseña o límite | 400 |
+| Contraseña incorrecta o falta desbloqueo | 401 |
+| Destinatario no invitado / token de destinatario inválido | 403 |
+| Id inexistente; token de propietario ausente o erróneo | 404 |
+| ZIP caducado | 410 |
+| Tamaño por encima del límite | 413 |
+| Límite de descargas por persona agotado | 429 |
 
 ```powershell
-curl -F "files=@.\informe.pdf" -F "files=@.\anexo.csv" -F "filename=expediente.zip" -F "expiresIn=P3D" http://localhost:8080/api/files/compress
-curl -O -J http://localhost:8080/api/files/{id}
-curl http://localhost:8080/api/files/{id}/entries
+curl -F "files=@.\informe.pdf" -F "filename=expediente.zip" -F "expiresIn=P3D" -F "shareMode=link" -F "maxDownloadsPerPerson=3" http://localhost:8080/api/files/compress
+curl -H "Content-Type: application/json" -d "{\"email\":\"ana@ejemplo.com\"}" http://localhost:8080/api/files/{id}/access
+curl -H "X-Recipient-Token: {recipientToken}" http://localhost:8080/api/files/{id}/entries
+curl -O -J -H "X-Recipient-Token: {recipientToken}" http://localhost:8080/api/files/{id}
 curl -X DELETE -H "X-Owner-Token: {ownerToken}" http://localhost:8080/api/files/{id}
 ```
 
 ## Almacenamiento
 
-Cada archivo es el par `{uuid}.zip` + `{uuid}.json` en `app.storage.directory`. El UUID es la clave pública del enlace; el `filename` del JSON es solo el nombre de descarga; `ownerTokenHash` autoriza el borrado.
+Cada envío es `{uuid}.zip` + `{uuid}.json` (+ `{uuid}.recipients.json`) en `app.storage.directory`. El UUID es el enlace público; `ownerTokenHash` autoriza el borrado; `passwordHash` (opcional) protege el acceso; los destinatarios y su contador de descargas viven en el fichero de recipients.
 
 El sidecar JSON se escribe a mano. El nombre de descarga no admite comillas ni barras, de modo que no hace falta un serializador en disco. Jackson 3 viaja con `spring-boot-starter-webmvc` y se usa en HTTP, no en el inventario.
 
@@ -173,8 +181,13 @@ Los límites de tamaño de la UI (`static/js/app.js`) deben coincidir con `sprin
 | `app.storage.min-ttl`                      | `5m`           | Caducidad mínima admitida en `expiresIn` |
 | `app.storage.max-ttl`                      | `7d`           | Caducidad máxima admitida en `expiresIn` |
 | `app.storage.cleanup-interval`             | `15m`          | Intervalo del borrado de caducados |
+| `app.mail.enabled`                         | `false`        | Activa el envío SMTP (`shareMode=email`) |
+| `app.mail.from`                            | `noreply@localhost` | Remitente de los correos |
+| `app.public-base-url`                      | _(vacío)_      | Base absoluta de los enlaces en el correo; si falta, se deduce de la petición |
+| `spring.mail.host` / `port` / `username` / `password` | `localhost` / `587` / … | SMTP |
 | `server.port`                              | `8080`         | Puerto HTTP. Render lo sustituye con `PORT` |
 | `management.endpoints.web.exposure.include`| `health`       | Único endpoint de Actuator publicado: `GET /actuator/health` |
+| `management.health.mail.enabled`           | `false`        | Evita que un SMTP caído tumbe el health check |
 
 ## Tests
 
@@ -223,6 +236,9 @@ Si ese primer arranque no supera el health check, el ajuste está en el archivo 
 
 - Disco local, sin cuentas de usuario.
 - El token de propietario vive en el `localStorage` del navegador que subió el envío.
+- Destinatarios identificados por correo (modo enlace) o por token personal (modo email).
+- Contraseña opcional y límite de descargas por persona.
+- Envío por SMTP opcional (`app.mail.enabled`); sin configurarlo solo funciona el modo enlace.
 - Empaqueta; no descomprime.
 - Caducidad elegida por el remitente (5 minutos–7 días); enlace público en `/d/{id}`.
 - La demo pública usa el disco efímero del contenedor. No hay base de datos ni volumen persistente.

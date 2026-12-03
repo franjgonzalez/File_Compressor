@@ -9,7 +9,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compresor de archivos</title>
-  <meta name="description" content="Sube uno o varios archivos, comprímelos en un ZIP y descárgalo.">
+  <meta name="description" content="Sube archivos, elige caducidad, contraseña y cómo compartir el enlace.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23111111' width='32' height='32'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='11' font-weight='700' fill='%23ffffff'%3EZIP%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,14 +22,14 @@
   <header class="header">
     <p class="eyebrow">Herramienta local</p>
     <h1>Compresor de archivos</h1>
-    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP con el nombre que elijas. Puedes ver su contenido, descargarlo, borrarlo o dejar que caduque cuando tú decidas.</p>
+    <p class="lede">Sube archivos, elige cuándo caduca el envío, si lleva contraseña y si lo compartes con un enlace o por correo.</p>
   </header>
 
   <main id="main" class="main">
     <ol class="steps" aria-label="Cómo funciona">
-      <li>Elige los archivos, el nombre del ZIP y cuándo caduca</li>
-      <li>Pulsa <strong>Comprimir a ZIP</strong></li>
-      <li>Copia el enlace, compártelo y, si quieres, bórralo antes de que caduque</li>
+      <li>Elige los archivos, caducidad, contraseña y límite de descargas</li>
+      <li>Elige enlace para copiar o envío por correo</li>
+      <li>Comparte y, si quieres, bórralo antes de que caduque</li>
     </ol>
 
     <form id="job" class="panel">
@@ -68,14 +68,43 @@
           <label for="expiry-custom">Fecha y hora de caducidad</label>
           <input id="expiry-custom" type="datetime-local">
         </div>
-        <p id="expiry-hint" class="hint">Entre 5 minutos y 7 días. Pasado ese momento el enlace deja de funcionar y el ZIP se borra.</p>
+        <p id="expiry-hint" class="hint">Entre 5 minutos y 7 días.</p>
+      </div>
+
+      <fieldset class="share-options">
+        <legend>Cómo compartir</legend>
+        <label class="choice">
+          <input type="radio" name="share-mode" value="link" checked>
+          Copiar enlace
+        </label>
+        <label class="choice">
+          <input type="radio" name="share-mode" value="email">
+          Enviar por correo
+        </label>
+        <div id="emails-field" class="name-field" hidden>
+          <label for="emails">Correos de los destinatarios</label>
+          <textarea id="emails" rows="3" placeholder="ana@ejemplo.com, luis@ejemplo.com" aria-describedby="emails-hint"></textarea>
+          <p id="emails-hint" class="hint">Hasta 20 correos, separados por coma. Cada uno recibe un enlace personal.</p>
+        </div>
+      </fieldset>
+
+      <div class="name-field">
+        <label for="password">Contraseña (opcional)</label>
+        <input id="password" type="password" name="password" maxlength="72" autocomplete="new-password" aria-describedby="password-hint">
+        <p id="password-hint" class="hint">Si la pones, quien descargue tendrá que conocerla. Entre 4 y 72 caracteres.</p>
+      </div>
+
+      <div class="name-field">
+        <label for="max-downloads">Descargas por persona</label>
+        <input id="max-downloads" type="number" name="maxDownloadsPerPerson" value="5" min="1" max="100" step="1" aria-describedby="max-downloads-hint">
+        <p id="max-downloads-hint" class="hint">Cada destinatario (identificado por su correo o por el enlace del email) puede descargar como máximo esta cantidad.</p>
       </div>
 
       <p id="error" class="error" role="alert" hidden></p>
 
       <div class="actions">
         <button id="compress-btn" class="btn" type="submit" disabled>
-          2. Comprimir a ZIP
+          2. Crear envío
         </button>
         <button id="clear-btn" class="btn btn--ghost" type="button" hidden>Quitar todos</button>
       </div>
@@ -83,7 +112,7 @@
 
     <section id="archives" class="panel">
       <h2>3. Mis envíos</h2>
-      <p class="hint">Solo este navegador guarda el token para borrar. Copia el enlace y envíalo a quien deba descargar. Los envíos se eliminan al caducar.</p>
+      <p class="hint">Solo este navegador guarda el token para borrar. Copia el enlace o revisa los correos enviados. Los envíos se eliminan al caducar.</p>
       <p id="archives-status" class="empty" role="status">Todavía no hay envíos en este navegador.</p>
       <p id="archives-error" class="error" role="alert" hidden></p>
       <ul id="archive-list" class="archive-list" role="list"></ul>

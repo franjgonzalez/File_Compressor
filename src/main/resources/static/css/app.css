@@ -458,6 +458,42 @@ h3 {
   margin-top: var(--space-5);
 }
 
+.share-options {
+  margin-top: var(--space-5);
+  padding: 0;
+  border: 0;
+}
+
+.share-options legend {
+  margin-bottom: var(--space-2);
+  font-weight: 700;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: 1rem;
+}
+
+.name-field textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.gate .actions {
+  margin-top: var(--space-4);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

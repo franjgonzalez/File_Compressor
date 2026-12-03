@@ -3,6 +3,7 @@ package org.example.file_compressor.service;
 import org.example.file_compressor.dto.ArchiveContentsResponse;
 import org.example.file_compressor.dto.ArchiveEntry;
 import org.example.file_compressor.dto.CreatedTransferResponse;
+import org.example.file_compressor.dto.TransferShareOptions;
 import org.example.file_compressor.exception.InvalidUploadException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -29,54 +31,46 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Formato ZIP: validación de la subida, escritura y lectura de entradas.
- * <p>
- * No elige la ruta en disco: reserva un {@code StoredZip} y llama a
- * {@code complete} con la vida útil ya validada cuando el archivo está íntegro. Si falla a mitad, borra el par
- * zip/json para no dejar basura.
- * <p>
- * Los topes de tamaño los aplica Spring ({@code spring.servlet.multipart.*});
- * duplicarlos aquí desincronizaría API y configuración.
  */
 @Service
 public class CompressionService {
 
-    /**
-     * Letras, dígitos, espacio, punto, guion y guion bajo. Sin comillas ni barras:
-     * el sidecar JSON se escribe sin escape.
-     */
     private static final Pattern DOWNLOAD_NAME = Pattern.compile("[\\p{L}\\p{N} ._\\-]+");
     private static final int MAX_DOWNLOAD_STEM = 80;
+    private static final int MIN_DOWNLOADS = 1;
+    private static final int MAX_DOWNLOADS = 100;
+    private static final int MAX_EMAILS = 20;
+    private static final int MIN_PASSWORD = 4;
+    private static final int MAX_PASSWORD = 72;
 
     private final StorageService storageService;
+    private final MailService mailService;
     private final Duration defaultTtl;
     private final Duration minTtl;
     private final Duration maxTtl;
 
-    /**
-     * Las duraciones admiten el formato de Spring Boot ({@code 5m}, {@code 24h}, {@code 7d}).
-     */
     public CompressionService(
             StorageService storageService,
+            MailService mailService,
             @Value("${app.storage.ttl:24h}") Duration defaultTtl,
             @Value("${app.storage.min-ttl:5m}") Duration minTtl,
             @Value("${app.storage.max-ttl:7d}") Duration maxTtl) {
         this.storageService = storageService;
+        this.mailService = mailService;
         this.defaultTtl = defaultTtl;
         this.minTtl = minTtl;
         this.maxTtl = maxTtl;
     }
 
-    /**
-     * Valida, escribe el ZIP en disco y devuelve metadatos para la API.
-     * Si la escritura falla, intenta borrar el fichero a medias.
-     *
-     * @param files     archivos a incluir
-     * @param filename  nombre de descarga; vacío o nulo → {@code id.zip}
-     * @param expiresIn duración ISO-8601 ({@code PT1H}, {@code P7D}); vacía o nula → TTL por defecto
-     */
-    public CreatedTransferResponse compress(List<MultipartFile> files, String filename, String expiresIn) {
+    public CreatedTransferResponse compress(
+            List<MultipartFile> files,
+            String filename,
+            String expiresIn,
+            TransferShareOptions shareOptions,
+            String requestBaseUrl) {
         validate(files);
         Duration ttl = ttl(expiresIn);
+        TransferShareOptions share = normalizeShare(shareOptions);
 
         StorageService.StoredZip stored = storageService.newZip();
         String downloadName = downloadFilename(filename, stored.id());
@@ -97,18 +91,15 @@ public class CompressionService {
         }
 
         try {
-            return storageService.complete(stored, downloadName, ttl);
+            return storageService.complete(stored, downloadName, ttl, share, requestBaseUrl);
         } catch (RuntimeException ex) {
             storageService.deleteQuietly(stored.id());
             throw ex;
         }
     }
 
-    /**
-     * Entradas del ZIP vigente. 404 / 410 las lanza el almacenamiento.
-     */
-    public ArchiveContentsResponse listEntries(String id) {
-        StorageService.ActiveArchive archive = storageService.requireActive(id);
+    public ArchiveContentsResponse listEntries(String id, String ownerToken, String recipientToken) {
+        StorageService.ActiveArchive archive = storageService.authorize(id, ownerToken, recipientToken, false);
         List<ArchiveEntry> entries = new ArrayList<>();
         try (ZipFile zip = new ZipFile(archive.path().toFile())) {
             Enumeration<? extends ZipEntry> enumeration = zip.entries();
@@ -131,6 +122,71 @@ public class CompressionService {
                 entries);
     }
 
+    private TransferShareOptions normalizeShare(TransferShareOptions options) {
+        String mode = options == null || options.shareMode() == null || options.shareMode().isBlank()
+                ? StorageService.SHARE_LINK
+                : options.shareMode().trim().toLowerCase(Locale.ROOT);
+        if (!StorageService.SHARE_LINK.equals(mode) && !StorageService.SHARE_EMAIL.equals(mode)) {
+            throw new InvalidUploadException("El modo de envío debe ser link o email.");
+        }
+
+        int maxDownloads = options == null ? 5 : options.maxDownloadsPerPerson();
+        if (maxDownloads < MIN_DOWNLOADS || maxDownloads > MAX_DOWNLOADS) {
+            throw new InvalidUploadException(
+                    "El límite de descargas por persona debe estar entre " + MIN_DOWNLOADS + " y " + MAX_DOWNLOADS + ".");
+        }
+
+        String password = options == null ? null : options.password();
+        if (password != null && !password.isBlank()) {
+            if (password.length() < MIN_PASSWORD || password.length() > MAX_PASSWORD) {
+                throw new InvalidUploadException(
+                        "La contraseña debe tener entre " + MIN_PASSWORD + " y " + MAX_PASSWORD + " caracteres.");
+            }
+        } else {
+            password = null;
+        }
+
+        List<String> emails = List.of();
+        if (StorageService.SHARE_EMAIL.equals(mode)) {
+            if (!mailService.enabled()) {
+                throw new InvalidUploadException(
+                        "El envío por correo no está configurado. Usa el enlace o configura SMTP (app.mail.enabled).");
+            }
+            emails = normalizeEmails(options == null ? null : options.emails());
+            if (emails.isEmpty()) {
+                throw new InvalidUploadException("Indica al menos un correo electrónico.");
+            }
+        }
+
+        return new TransferShareOptions(mode, password, maxDownloads, emails);
+    }
+
+    private static List<String> normalizeEmails(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        Set<String> unique = new LinkedHashSet<>();
+        for (String value : raw) {
+            if (value == null || value.isBlank()) {
+                continue;
+            }
+            for (String part : value.split("[,;\\s]+")) {
+                if (part.isBlank()) {
+                    continue;
+                }
+                String normalized = StorageService.normalizeEmail(part);
+                if (normalized == null) {
+                    throw new InvalidUploadException("Correo no válido: " + part.trim());
+                }
+                unique.add(normalized);
+            }
+        }
+        if (unique.size() > MAX_EMAILS) {
+            throw new InvalidUploadException("Como máximo " + MAX_EMAILS + " destinatarios.");
+        }
+        return List.copyOf(unique);
+    }
+
     private void validate(List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             throw new InvalidUploadException("Debes enviar al menos un archivo.");
@@ -143,10 +199,6 @@ public class CompressionService {
         }
     }
 
-    /**
-     * Vida útil pedida por el cliente, acotada a {@code [minTtl, maxTtl]}.
-     * Se valida antes de escribir nada en disco.
-     */
     private Duration ttl(String expiresIn) {
         if (expiresIn == null || expiresIn.isBlank()) {
             return defaultTtl;
@@ -179,10 +231,6 @@ public class CompressionService {
         return amount + " " + (amount == 1 ? one : many);
     }
 
-    /**
-     * Nombre de descarga. En disco el ZIP sigue siendo {@code id.zip}.
-     * El alfabeto evita romper el sidecar JSON y la cabecera Content-Disposition.
-     */
     static String downloadFilename(String requested, String id) {
         if (requested == null || requested.isBlank()) {
             return id + ".zip";
@@ -205,10 +253,6 @@ public class CompressionService {
         return name + ".zip";
     }
 
-    /**
-     * Usa solo el último segmento del nombre original. Así {@code ../secret.txt}
-     * entra en el ZIP como {@code secret.txt} y no como ruta relativa.
-     */
     private static String zipEntryName(MultipartFile file) {
         String original = file.getOriginalFilename();
         if (original == null || original.isBlank()) {
@@ -225,11 +269,6 @@ public class CompressionService {
         return name;
     }
 
-    /**
-     * Las entradas ZIP no pueden repetir nombre. El sufijo {@code (n)} se inserta
-     * antes de la extensión. {@code lastIndexOf('.') > 0} evita tratar {@code .gitignore}
-     * como extensión vacía.
-     */
     private static String uniqueName(Set<String> usedNames, String baseName) {
         if (usedNames.add(baseName)) {
             return baseName;

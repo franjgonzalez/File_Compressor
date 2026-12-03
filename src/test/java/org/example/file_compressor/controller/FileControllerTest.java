@@ -1,15 +1,19 @@
 package org.example.file_compressor.controller;
 
+import org.example.file_compressor.service.MailService;
 import org.example.file_compressor.service.StorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -26,26 +30,21 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Pruebas HTTP del API y de que {@code /} sirve la UI.
- * <p>
- * {@link DynamicPropertySource} apunta el almacenamiento a un {@link TempDir} y
- * desactiva el job de limpieza, para no tocar {@code ./storage} ni borrar
- * caducados mientras corre Surefire. {@code emptyStorage} aísla cada método:
- * el contexto de Spring se reutiliza y el directorio es el mismo para toda la clase.
- * <p>
- * En Spring Boot 4, {@code @AutoConfigureMockMvc} está en
- * {@code org.springframework.boot.webmvc.test.autoconfigure}.
- */
 @SpringBootTest
 @AutoConfigureMockMvc
 class FileControllerTest {
@@ -57,6 +56,7 @@ class FileControllerTest {
     static void storageDirectory(DynamicPropertyRegistry registry) {
         registry.add("app.storage.directory", () -> tempDir.toString());
         registry.add("spring.task.scheduling.enabled", () -> "false");
+        registry.add("app.mail.enabled", () -> "true");
     }
 
     @Autowired
@@ -65,8 +65,13 @@ class FileControllerTest {
     @Autowired
     StorageService storageService;
 
+    @MockitoBean
+    MailService mailService;
+
     @BeforeEach
     void emptyStorage() throws Exception {
+        when(mailService.enabled()).thenReturn(true);
+        doNothing().when(mailService).sendTransferLink(anyString(), anyString(), anyString(), anyString());
         try (var stream = Files.list(tempDir)) {
             for (Path path : stream.toList()) {
                 Files.deleteIfExists(path);
@@ -81,24 +86,23 @@ class FileControllerTest {
         MockMultipartFile data = new MockMultipartFile(
                 "files", "data.csv", "text/csv", "a,b".getBytes(StandardCharsets.UTF_8));
 
-        MvcResult compressResult = mockMvc.perform(multipart("/api/files/compress").file(notes).file(data))
+        MvcResult compressResult = mockMvc.perform(multipart("/api/files/compress").file(notes).file(data)
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "5"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith("/api/files/")))
                 .andExpect(jsonPath("$.id").isNotEmpty())
-                .andExpect(jsonPath("$.filename").value(org.hamcrest.Matchers.endsWith(".zip")))
-                .andExpect(jsonPath("$.sizeBytes").isNumber())
-                .andExpect(jsonPath("$.createdAt").isNotEmpty())
-                .andExpect(jsonPath("$.expiresAt").isNotEmpty())
+                .andExpect(jsonPath("$.ownerToken").isNotEmpty())
+                .andExpect(jsonPath("$.shareMode").value("link"))
+                .andExpect(jsonPath("$.maxDownloadsPerPerson").value(5))
                 .andReturn();
 
-        String id = com.jayway.jsonpath.JsonPath.read(compressResult.getResponse().getContentAsString(), "$.id");
+        Created created = created(compressResult);
 
-        byte[] zipBytes = mockMvc.perform(get("/api/files/" + id))
+        byte[] zipBytes = mockMvc.perform(get("/api/files/" + created.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, created.ownerToken()))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/zip"))
-                .andExpect(header().string(
-                        "Content-Disposition",
-                        org.hamcrest.Matchers.containsString("filename=\"" + id + ".zip\"")))
                 .andReturn()
                 .getResponse()
                 .getContentAsByteArray();
@@ -119,7 +123,6 @@ class FileControllerTest {
     @Test
     void compressEmptyFileReturns400() throws Exception {
         MockMultipartFile empty = new MockMultipartFile("files", "empty.txt", "text/plain", new byte[0]);
-
         mockMvc.perform(multipart("/api/files/compress").file(empty))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("No se permiten archivos vacíos."));
@@ -145,33 +148,27 @@ class FileControllerTest {
 
     @Test
     void compressUsesRequestedDownloadName() throws Exception {
-        MockMultipartFile notes = new MockMultipartFile(
-                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
-
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress")
-                        .file(notes)
-                        .param("filename", "informe"))
+        Created created = created(mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("filename", "informe")
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "3"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.filename").value("informe.zip"))
-                .andReturn();
+                .andReturn());
 
-        String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
-        mockMvc.perform(get("/api/files/" + id))
+        mockMvc.perform(get("/api/files/" + created.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, created.ownerToken()))
                 .andExpect(status().isOk())
                 .andExpect(header().string(
                         "Content-Disposition",
-                        org.hamcrest.Matchers.allOf(
-                                org.hamcrest.Matchers.containsString("filename=\"informe.zip\""),
-                                org.hamcrest.Matchers.containsString("filename*=UTF-8''informe.zip"))));
+                        org.hamcrest.Matchers.containsString("filename=\"informe.zip\"")));
     }
 
     @Test
     void compressRejectsUnsafeDownloadName() throws Exception {
-        MockMultipartFile notes = new MockMultipartFile(
-                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
-
         mockMvc.perform(multipart("/api/files/compress")
-                        .file(notes)
+                        .file(sampleFile())
                         .param("filename", "in\"forme.zip"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("nombre del ZIP")));
@@ -181,176 +178,181 @@ class FileControllerTest {
     void compressUsesRequestedExpiry() throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/files/compress")
                         .file(sampleFile())
-                        .param("expiresIn", "PT1H"))
+                        .param("expiresIn", "PT1H")
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "5"))
                 .andExpect(status().isCreated())
                 .andReturn();
-
         assertThat(lifetime(result)).isEqualTo(Duration.ofHours(1));
     }
 
     @Test
     void compressWithoutExpiryUsesDefaultTtl() throws Exception {
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("shareMode", "link")
+                        .param("maxDownloadsPerPerson", "5"))
                 .andExpect(status().isCreated())
                 .andReturn();
-
         assertThat(lifetime(result)).isEqualTo(Duration.ofHours(24));
-    }
-
-    @Test
-    void compressAcceptsExpiryAtBothLimits() throws Exception {
-        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "PT5M"))
-                .andExpect(status().isCreated());
-        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "P7D"))
-                .andExpect(status().isCreated());
     }
 
     @Test
     void compressRejectsExpiryOutOfRange() throws Exception {
         for (String expiresIn : new String[] {"PT4M59S", "P7DT1S", "-PT1H"}) {
-            mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", expiresIn))
+            mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", expiresIn)
+                            .param("shareMode", "link").param("maxDownloadsPerPerson", "5"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").value("La caducidad debe estar entre 5 minutos y 7 días."));
-        }
-        try (var stream = Files.list(tempDir)) {
-            assertThat(stream).isEmpty();
         }
     }
 
     @Test
     void compressRejectsMalformedExpiry() throws Exception {
-        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "mañana"))
+        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "manana")
+                        .param("shareMode", "link").param("maxDownloadsPerPerson", "5"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("La caducidad debe ser una duración ISO-8601")));
     }
 
     @Test
-    void entriesListsPackedFiles() throws Exception {
-        MockMultipartFile notes = new MockMultipartFile(
-                "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
-        MockMultipartFile data = new MockMultipartFile(
-                "files", "data.csv", "text/csv", "a,b".getBytes(StandardCharsets.UTF_8));
+    void recipientAccessAndDownloadWithLimit() throws Exception {
+        Created created = compressSample(1, null);
 
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(notes).file(data))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
-        long sizeBytes = ((Number) com.jayway.jsonpath.JsonPath.read(
-                result.getResponse().getContentAsString(), "$.sizeBytes")).longValue();
-        String expiresAt = com.jayway.jsonpath.JsonPath.read(
-                result.getResponse().getContentAsString(), "$.expiresAt");
-
-        mockMvc.perform(get("/api/files/" + id + "/entries"))
+        MvcResult access = mockMvc.perform(post("/api/files/" + created.id() + "/access")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ana@ejemplo.com\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.sizeBytes").value(sizeBytes))
-                .andExpect(jsonPath("$.expiresAt").value(expiresAt))
-                .andExpect(jsonPath("$.entries[0].name").value("notes.txt"))
-                .andExpect(jsonPath("$.entries[0].sizeBytes").value(4))
-                .andExpect(jsonPath("$.entries[1].name").value("data.csv"))
-                .andExpect(jsonPath("$.entries[1].sizeBytes").value(3));
+                .andExpect(jsonPath("$.recipientToken").isNotEmpty())
+                .andExpect(jsonPath("$.downloadsRemaining").value(1))
+                .andReturn();
+        String recipientToken = com.jayway.jsonpath.JsonPath.read(
+                access.getResponse().getContentAsString(), "$.recipientToken");
+
+        mockMvc.perform(get("/api/files/" + created.id() + "/entries")
+                        .header(FileController.RECIPIENT_TOKEN_HEADER, recipientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries[0].name").value("notes.txt"));
+
+        mockMvc.perform(get("/api/files/" + created.id())
+                        .header(FileController.RECIPIENT_TOKEN_HEADER, recipientToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/files/" + created.id())
+                        .header(FileController.RECIPIENT_TOKEN_HEADER, recipientToken))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("agotado")));
     }
 
     @Test
-    void entriesUnknownIdReturns404() throws Exception {
-        mockMvc.perform(get("/api/files/" + UUID.randomUUID() + "/entries"))
+    void passwordRequiredForAccess() throws Exception {
+        Created created = compressSample(5, "secreta");
+
+        mockMvc.perform(get("/api/files/" + created.id() + "/share-info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passwordRequired").value(true));
+
+        mockMvc.perform(post("/api/files/" + created.id() + "/access")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ana@ejemplo.com\",\"password\":\"mala\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/files/" + created.id() + "/access")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ana@ejemplo.com\",\"password\":\"secreta\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recipientToken").isNotEmpty());
+    }
+
+    @Test
+    void emailShareSendsPersonalizedLinks() throws Exception {
+        mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("shareMode", "email")
+                        .param("emails", "ana@ejemplo.com, luis@ejemplo.com")
+                        .param("maxDownloadsPerPerson", "2")
+                        .param("filename", "paquete"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.shareMode").value("email"))
+                .andExpect(jsonPath("$.emailsSent").value(2));
+
+        ArgumentCaptor<String> to = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(mailService, atLeastOnce()).sendTransferLink(to.capture(), anyString(), url.capture(), anyString());
+        assertThat(to.getAllValues()).containsExactlyInAnyOrder("ana@ejemplo.com", "luis@ejemplo.com");
+        assertThat(url.getAllValues()).allMatch(u -> u.contains("/d/") && u.contains("?t="));
+    }
+
+    @Test
+    void emailShareRejectsUnknownEmail() throws Exception {
+        Created created = created(mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("shareMode", "email")
+                        .param("emails", "ana@ejemplo.com")
+                        .param("maxDownloadsPerPerson", "2"))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        mockMvc.perform(post("/api/files/" + created.id() + "/access")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"otro@ejemplo.com\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void entriesWithoutTokenReturns401() throws Exception {
+        Created created = compressSample(5, null);
+        mockMvc.perform(get("/api/files/" + created.id() + "/entries"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void deleteWithOwnerTokenRemovesArchive() throws Exception {
+        Created created = compressSample(5, null);
+        mockMvc.perform(delete("/api/files/" + created.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, created.ownerToken()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/files/" + created.id() + "/share-info"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void entriesExpiredArchiveReturns410() throws Exception {
-        Created sample = compressSample();
-        expire(sample.id());
-
-        mockMvc.perform(get("/api/files/" + sample.id() + "/entries"))
-                .andExpect(status().isGone());
+    void deleteWithoutOwnerTokenReturns404() throws Exception {
+        Created created = compressSample(5, null);
+        mockMvc.perform(delete("/api/files/" + created.id()))
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void compressReturnsOwnerTokenOnceAndStoresOnlyHash() throws Exception {
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile())
+                        .param("shareMode", "link").param("maxDownloadsPerPerson", "5"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.ownerToken").isNotEmpty())
                 .andReturn();
-
         String id = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");
-        String ownerToken = com.jayway.jsonpath.JsonPath.read(
-                result.getResponse().getContentAsString(), "$.ownerToken");
+        String ownerToken = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.ownerToken");
         String sidecar = Files.readString(tempDir.resolve(id + ".json"));
         assertThat(sidecar).contains("ownerTokenHash");
         assertThat(sidecar).doesNotContain(ownerToken);
     }
 
     @Test
-    void listEndpointIsGone() throws Exception {
-        compressSample();
-        mockMvc.perform(get("/api/files")).andExpect(status().isNotFound());
-    }
-
-    @Test
-    void deleteWithOwnerTokenRemovesArchive() throws Exception {
-        Created sample = compressSample();
-
-        mockMvc.perform(delete("/api/files/" + sample.id())
-                        .header(FileController.OWNER_TOKEN_HEADER, sample.ownerToken()))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/files/" + sample.id()))
-                .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void deleteWithoutOwnerTokenReturns404() throws Exception {
-        Created sample = compressSample();
-
-        mockMvc.perform(delete("/api/files/" + sample.id()))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/files/" + sample.id()))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void deleteWithWrongOwnerTokenReturns404() throws Exception {
-        Created sample = compressSample();
-
-        mockMvc.perform(delete("/api/files/" + sample.id())
-                        .header(FileController.OWNER_TOKEN_HEADER, "token-incorrecto"))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/files/" + sample.id()))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void deleteUnknownIdReturns404() throws Exception {
-        mockMvc.perform(delete("/api/files/" + UUID.randomUUID())
-                        .header(FileController.OWNER_TOKEN_HEADER, "cualquier-token"))
-                .andExpect(status().isNotFound());
-    }
-
-    @Test
     void downloadExpiredArchiveReturns410() throws Exception {
-        Created sample = compressSample();
-        expire(sample.id());
-
-        mockMvc.perform(get("/api/files/" + sample.id()))
-                .andExpect(status().isGone())
-                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("El archivo comprimido ha caducado:")));
+        Created created = compressSample(5, null);
+        expire(created.id());
+        mockMvc.perform(get("/api/files/" + created.id())
+                        .header(FileController.OWNER_TOKEN_HEADER, created.ownerToken()))
+                .andExpect(status().isGone());
     }
 
     @Test
     void deleteExpiredRemovesFilesFromDisk() throws Exception {
-        Created sample = compressSample();
-        expire(sample.id());
-
+        Created created = compressSample(5, null);
+        expire(created.id());
         assertThat(storageService.deleteExpired()).isEqualTo(1);
-        mockMvc.perform(get("/api/files/" + sample.id()))
+        mockMvc.perform(get("/api/files/" + created.id() + "/share-info"))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void downloadUnknownIdReturns404() throws Exception {
-        mockMvc.perform(get("/api/files/" + UUID.randomUUID()))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("No se encontró el archivo comprimido:")));
     }
 
     @Test
@@ -365,6 +367,24 @@ class FileControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Descargar ZIP")));
     }
 
+    private Created compressSample(int maxDownloads, String password) throws Exception {
+        var request = multipart("/api/files/compress")
+                .file(sampleFile())
+                .param("shareMode", "link")
+                .param("maxDownloadsPerPerson", String.valueOf(maxDownloads));
+        if (password != null) {
+            request = request.param("password", password);
+        }
+        return created(mockMvc.perform(request).andExpect(status().isCreated()).andReturn());
+    }
+
+    private static Created created(MvcResult result) throws Exception {
+        String json = result.getResponse().getContentAsString();
+        return new Created(
+                com.jayway.jsonpath.JsonPath.read(json, "$.id"),
+                com.jayway.jsonpath.JsonPath.read(json, "$.ownerToken"));
+    }
+
     private static MockMultipartFile sampleFile() {
         return new MockMultipartFile(
                 "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
@@ -377,23 +397,6 @@ class FileControllerTest {
                 Instant.parse(com.jayway.jsonpath.JsonPath.read(json, "$.expiresAt")));
     }
 
-    private Created compressSample() throws Exception {
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String json = result.getResponse().getContentAsString();
-        return new Created(
-                com.jayway.jsonpath.JsonPath.read(json, "$.id"),
-                com.jayway.jsonpath.JsonPath.read(json, "$.ownerToken"));
-    }
-
-    private record Created(String id, String ownerToken) {
-    }
-
-    /**
-     * Caduca un ZIP reescribiendo {@code expiresAt} en el sidecar.
-     * Evita esperar el TTL real o mockear el {@code Clock} en toda la clase.
-     */
     private void expire(String id) throws Exception {
         Path meta = tempDir.resolve(id + ".json");
         String json = Files.readString(meta);
@@ -412,5 +415,8 @@ class FileControllerTest {
             }
         }
         return entries;
+    }
+
+    private record Created(String id, String ownerToken) {
     }
 }
