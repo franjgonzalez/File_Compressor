@@ -15,6 +15,15 @@
   /** @const {number} 50 MB — mismo valor que spring.servlet.multipart.max-request-size */
   const MAX_TOTAL = 50 * 1024 * 1024;
   const DEFAULT_ZIP_NAME = "archivo.zip";
+  /** @const {number} 5 min — mismo valor que app.storage.min-ttl */
+  const MIN_TTL_MS = 5 * 60 * 1000;
+  /** @const {number} 7 días — mismo valor que app.storage.max-ttl */
+  const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  /**
+   * Margen del mínimo del selector personalizado: entre elegir la fecha y enviar pasa
+   * tiempo, y el servidor rechaza cualquier duración por debajo de MIN_TTL_MS.
+   */
+  const CUSTOM_MIN_MARGIN_MS = 60 * 1000;
 
   const picker = document.getElementById("picker");
   const drop = document.getElementById("drop");
@@ -26,6 +35,9 @@
   const clearBtn = document.getElementById("clear-btn");
   const job = document.getElementById("job");
   const zipName = document.getElementById("zip-name");
+  const expiry = document.getElementById("expiry");
+  const expiryCustomField = document.getElementById("expiry-custom-field");
+  const expiryCustom = document.getElementById("expiry-custom");
   const archiveList = document.getElementById("archive-list");
   const archivesStatus = document.getElementById("archives-status");
   const archivesError = document.getElementById("archives-error");
@@ -269,6 +281,57 @@
     render();
   }
 
+  /** Valor para input[type=datetime-local]: hora local, sin segundos ni zona. */
+  function toLocalInputValue(date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+      + `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function syncCustomExpiryBounds() {
+    const now = Date.now();
+    const min = new Date(now + MIN_TTL_MS + CUSTOM_MIN_MARGIN_MS);
+    min.setSeconds(0, 0);
+    min.setMinutes(min.getMinutes() + 1);
+    const max = new Date(now + MAX_TTL_MS);
+    max.setSeconds(0, 0);
+    expiryCustom.min = toLocalInputValue(min);
+    expiryCustom.max = toLocalInputValue(max);
+    if (!expiryCustom.value) {
+      expiryCustom.value = toLocalInputValue(new Date(now + 24 * 60 * 60 * 1000));
+    }
+  }
+
+  /**
+   * Duración ISO-8601 para el campo expiresIn. La fecha personalizada se envía como
+   * segundos desde ahora (PT{n}S): el servidor calcula expiresAt con su propio reloj.
+   */
+  function expiresIn() {
+    if (expiry.value !== "custom") {
+      return expiry.value;
+    }
+    if (!expiryCustom.value) {
+      throw new Error("Elige la fecha y hora de caducidad.");
+    }
+    const ms = new Date(expiryCustom.value).getTime() - Date.now();
+    if (Number.isNaN(ms) || ms < MIN_TTL_MS) {
+      throw new Error("La caducidad debe ser al menos dentro de 5 minutos.");
+    }
+    if (ms > MAX_TTL_MS) {
+      throw new Error("La caducidad no puede superar los 7 días.");
+    }
+    return `PT${Math.floor(ms / 1000)}S`;
+  }
+
+  expiry.addEventListener("change", () => {
+    const custom = expiry.value === "custom";
+    expiryCustomField.hidden = !custom;
+    if (custom) {
+      syncCustomExpiryBounds();
+      expiryCustom.focus();
+    }
+  });
+
   zipName.addEventListener("input", () => {
     zipNameTouched = true;
   });
@@ -311,6 +374,14 @@
       return;
     }
 
+    let ttl;
+    try {
+      ttl = expiresIn();
+    } catch (error) {
+      setError(error.message);
+      return;
+    }
+
     const body = new FormData();
     // El API espera el campo "files" (mismo nombre en FileController).
     files.forEach((file) => body.append("files", file, file.name));
@@ -318,6 +389,7 @@
     if (name) {
       body.append("filename", name);
     }
+    body.append("expiresIn", ttl);
 
     compressing = true;
     compressBtn.disabled = true;

@@ -4,6 +4,7 @@ import org.example.file_compressor.dto.ArchiveContentsResponse;
 import org.example.file_compressor.dto.ArchiveEntry;
 import org.example.file_compressor.dto.CompressResponse;
 import org.example.file_compressor.exception.InvalidUploadException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -13,6 +14,8 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashSet;
@@ -27,8 +30,8 @@ import java.util.zip.ZipOutputStream;
 /**
  * Formato ZIP: validación de la subida, escritura y lectura de entradas.
  * <p>
- * No elige la ruta en disco ni la caducidad: reserva un {@code StoredZip} y llama a
- * {@code complete} cuando el archivo está íntegro. Si falla a mitad, borra el par
+ * No elige la ruta en disco: reserva un {@code StoredZip} y llama a
+ * {@code complete} con la vida útil ya validada cuando el archivo está íntegro. Si falla a mitad, borra el par
  * zip/json para no dejar basura.
  * <p>
  * Los topes de tamaño los aplica Spring ({@code spring.servlet.multipart.*});
@@ -45,20 +48,35 @@ public class CompressionService {
     private static final int MAX_DOWNLOAD_STEM = 80;
 
     private final StorageService storageService;
+    private final Duration defaultTtl;
+    private final Duration minTtl;
+    private final Duration maxTtl;
 
-    public CompressionService(StorageService storageService) {
+    /**
+     * Las duraciones admiten el formato de Spring Boot ({@code 5m}, {@code 24h}, {@code 7d}).
+     */
+    public CompressionService(
+            StorageService storageService,
+            @Value("${app.storage.ttl:24h}") Duration defaultTtl,
+            @Value("${app.storage.min-ttl:5m}") Duration minTtl,
+            @Value("${app.storage.max-ttl:7d}") Duration maxTtl) {
         this.storageService = storageService;
+        this.defaultTtl = defaultTtl;
+        this.minTtl = minTtl;
+        this.maxTtl = maxTtl;
     }
 
     /**
      * Valida, escribe el ZIP en disco y devuelve metadatos para la API.
      * Si la escritura falla, intenta borrar el fichero a medias.
      *
-     * @param files    archivos a incluir
-     * @param filename nombre de descarga; vacío o nulo → {@code id.zip}
+     * @param files     archivos a incluir
+     * @param filename  nombre de descarga; vacío o nulo → {@code id.zip}
+     * @param expiresIn duración ISO-8601 ({@code PT1H}, {@code P7D}); vacía o nula → TTL por defecto
      */
-    public CompressResponse compress(List<MultipartFile> files, String filename) {
+    public CompressResponse compress(List<MultipartFile> files, String filename, String expiresIn) {
         validate(files);
+        Duration ttl = ttl(expiresIn);
 
         StorageService.StoredZip stored = storageService.newZip();
         String downloadName = downloadFilename(filename, stored.id());
@@ -79,7 +97,7 @@ public class CompressionService {
         }
 
         try {
-            return storageService.complete(stored, downloadName);
+            return storageService.complete(stored, downloadName, ttl);
         } catch (RuntimeException ex) {
             storageService.deleteQuietly(stored.id());
             throw ex;
@@ -118,6 +136,42 @@ public class CompressionService {
             }
             zipEntryName(file);
         }
+    }
+
+    /**
+     * Vida útil pedida por el cliente, acotada a {@code [minTtl, maxTtl]}.
+     * Se valida antes de escribir nada en disco.
+     */
+    private Duration ttl(String expiresIn) {
+        if (expiresIn == null || expiresIn.isBlank()) {
+            return defaultTtl;
+        }
+        Duration requested;
+        try {
+            requested = Duration.parse(expiresIn.trim());
+        } catch (DateTimeParseException ex) {
+            throw new InvalidUploadException(
+                    "La caducidad debe ser una duración ISO-8601, por ejemplo PT1H o P7D.");
+        }
+        if (requested.compareTo(minTtl) < 0 || requested.compareTo(maxTtl) > 0) {
+            throw new InvalidUploadException(
+                    "La caducidad debe estar entre " + describe(minTtl) + " y " + describe(maxTtl) + ".");
+        }
+        return requested;
+    }
+
+    private static String describe(Duration duration) {
+        if (duration.toDays() > 0 && duration.equals(Duration.ofDays(duration.toDays()))) {
+            return plural(duration.toDays(), "día", "días");
+        }
+        if (duration.toHours() > 0 && duration.equals(Duration.ofHours(duration.toHours()))) {
+            return plural(duration.toHours(), "hora", "horas");
+        }
+        return plural(Math.max(1, duration.toMinutes()), "minuto", "minutos");
+    }
+
+    private static String plural(long amount, String one, String many) {
+        return amount + " " + (amount == 1 ? one : many);
     }
 
     /**

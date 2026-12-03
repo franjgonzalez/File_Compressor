@@ -59,15 +59,17 @@ public class FileController {
      * {@code required = false} para que una petición sin partes llegue al servicio
      * (y al JSON de error) en lugar de un 400 genérico de Spring.
      *
-     * @param files    archivos a incluir; puede ser {@code null} o vacío
-     * @param filename nombre de descarga opcional; si falta se usa {@code id.zip}
+     * @param files     archivos a incluir; puede ser {@code null} o vacío
+     * @param filename  nombre de descarga opcional; si falta se usa {@code id.zip}
+     * @param expiresIn duración ISO-8601 opcional ({@code PT1H}, {@code P7D}); si falta, TTL por defecto
      * @return 201 con {@link CompressResponse} y cabecera {@code Location}
      */
     @PostMapping(path = "/compress", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CompressResponse> compress(
             @RequestParam(value = "files", required = false) List<MultipartFile> files,
-            @RequestParam(value = "filename", required = false) String filename) {
-        CompressResponse body = compressionService.compress(files, filename);
+            @RequestParam(value = "filename", required = false) String filename,
+            @RequestParam(value = "expiresIn", required = false) String expiresIn) {
+        CompressResponse body = compressionService.compress(files, filename, expiresIn);
         return ResponseEntity.created(URI.create("/api/files/" + body.id())).body(body);
     }
 

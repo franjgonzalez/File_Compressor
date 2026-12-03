@@ -22,14 +22,14 @@
   <header class="header">
     <p class="eyebrow">Herramienta local</p>
     <h1>Compresor de archivos</h1>
-    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP con el nombre que elijas. Puedes ver su contenido, descargarlo, borrarlo o dejar que caduque a las 24 horas.</p>
+    <p class="lede">Sube uno o varios archivos. Esta página los junta en un ZIP con el nombre que elijas. Puedes ver su contenido, descargarlo, borrarlo o dejar que caduque cuando tú decidas.</p>
   </header>
 
   <main id="main" class="main">
     <ol class="steps" aria-label="Cómo funciona">
-      <li>Elige los archivos y el nombre del ZIP</li>
+      <li>Elige los archivos, el nombre del ZIP y cuándo caduca</li>
       <li>Pulsa <strong>Comprimir a ZIP</strong></li>
-      <li>Revisa el contenido, descárgalo, bórralo o espera a que caduque (24 h)</li>
+      <li>Revisa el contenido, descárgalo, bórralo o espera a que caduque</li>
     </ol>
 
     <form id="job" class="panel">
@@ -55,6 +55,22 @@
         <p id="zip-name-hint" class="hint">Letras, números, espacios, puntos y guiones. Se añade .zip si falta.</p>
       </div>
 
+      <div class="name-field">
+        <label for="expiry">Caduca en</label>
+        <select id="expiry" name="expiresIn" aria-describedby="expiry-hint">
+          <option value="PT1H">1 hora</option>
+          <option value="P1D" selected>1 día</option>
+          <option value="P3D">3 días</option>
+          <option value="P7D">7 días</option>
+          <option value="custom">Personalizado</option>
+        </select>
+        <div id="expiry-custom-field" hidden>
+          <label for="expiry-custom">Fecha y hora de caducidad</label>
+          <input id="expiry-custom" type="datetime-local">
+        </div>
+        <p id="expiry-hint" class="hint">Entre 5 minutos y 7 días. Pasado ese momento el enlace deja de funcionar y el ZIP se borra.</p>
+      </div>
+
       <p id="error" class="error" role="alert" hidden></p>
 
       <div class="actions">
@@ -67,7 +83,7 @@
 
     <section id="archives" class="panel">
       <h2>3. ZIP guardados</h2>
-      <p class="hint">Los archivos caducan a las 24 horas y se eliminan automáticamente. También puedes ver su contenido o borrarlos antes.</p>
+      <p class="hint">Los archivos se eliminan automáticamente al caducar. También puedes ver su contenido o borrarlos antes.</p>
       <p id="archives-status" class="empty" role="status">Todavía no hay archivos comprimidos.</p>
       <p id="archives-error" class="error" role="alert" hidden></p>
       <ul id="archive-list" class="archive-list" role="list"></ul>

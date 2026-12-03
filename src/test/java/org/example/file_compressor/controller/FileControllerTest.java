@@ -17,6 +17,8 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -176,6 +178,53 @@ class FileControllerTest {
     }
 
     @Test
+    void compressUsesRequestedExpiry() throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("expiresIn", "PT1H"))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        assertThat(lifetime(result)).isEqualTo(Duration.ofHours(1));
+    }
+
+    @Test
+    void compressWithoutExpiryUsesDefaultTtl() throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        assertThat(lifetime(result)).isEqualTo(Duration.ofHours(24));
+    }
+
+    @Test
+    void compressAcceptsExpiryAtBothLimits() throws Exception {
+        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "PT5M"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "P7D"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void compressRejectsExpiryOutOfRange() throws Exception {
+        for (String expiresIn : new String[] {"PT4M59S", "P7DT1S", "-PT1H"}) {
+            mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", expiresIn))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value("La caducidad debe estar entre 5 minutos y 7 días."));
+        }
+        try (var stream = Files.list(tempDir)) {
+            assertThat(stream).isEmpty();
+        }
+    }
+
+    @Test
+    void compressRejectsMalformedExpiry() throws Exception {
+        mockMvc.perform(multipart("/api/files/compress").file(sampleFile()).param("expiresIn", "mañana"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("La caducidad debe ser una duración ISO-8601")));
+    }
+
+    @Test
     void entriesListsPackedFiles() throws Exception {
         MockMultipartFile notes = new MockMultipartFile(
                 "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
@@ -268,10 +317,20 @@ class FileControllerTest {
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("No se encontró el archivo comprimido:")));
     }
 
-    private String compressSample() throws Exception {
-        MockMultipartFile notes = new MockMultipartFile(
+    private static MockMultipartFile sampleFile() {
+        return new MockMultipartFile(
                 "files", "notes.txt", "text/plain", "hola".getBytes(StandardCharsets.UTF_8));
-        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(notes))
+    }
+
+    private static Duration lifetime(MvcResult result) throws Exception {
+        String json = result.getResponse().getContentAsString();
+        return Duration.between(
+                Instant.parse(com.jayway.jsonpath.JsonPath.read(json, "$.createdAt")),
+                Instant.parse(com.jayway.jsonpath.JsonPath.read(json, "$.expiresAt")));
+    }
+
+    private String compressSample() throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/files/compress").file(sampleFile()))
                 .andExpect(status().isCreated())
                 .andReturn();
         return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id");

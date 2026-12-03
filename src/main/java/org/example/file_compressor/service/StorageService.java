@@ -36,19 +36,15 @@ public class StorageService {
     private static final Pattern SIZE_FIELD = Pattern.compile("\"sizeBytes\"\\s*:\\s*(-?\\d+)");
 
     private final Path directory;
-    private final Duration ttl;
     private final Clock clock;
 
     /**
-     * {@code directory} y {@code ttl} admiten los formatos de Spring Boot
-     * ({@code ./storage}, {@code 24h}). El directorio se crea al arrancar.
+     * {@code directory} admite rutas relativas ({@code ./storage}). El directorio se crea al arrancar.
      */
     public StorageService(
             @Value("${app.storage.directory:./storage}") String directory,
-            @Value("${app.storage.ttl:24h}") Duration ttl,
             Clock clock) {
         this.directory = Path.of(directory).toAbsolutePath().normalize();
-        this.ttl = ttl;
         this.clock = clock;
         try {
             Files.createDirectories(this.directory);
@@ -59,7 +55,7 @@ public class StorageService {
 
     /**
      * Reserva un ZIP vacío identificado por UUID. El llamador escribe los bytes
-     * y cierra con {@link #complete(StoredZip, String)}.
+     * y cierra con {@link #complete(StoredZip, String, Duration)}.
      */
     public StoredZip newZip() {
         String id = UUID.randomUUID().toString();
@@ -67,10 +63,11 @@ public class StorageService {
     }
 
     /**
-     * Escribe el JSON de metadatos una vez el ZIP está en disco y calcula la caducidad.
-     * {@code filename} es el nombre de descarga; en disco el fichero sigue siendo {@code id.zip}.
+     * Escribe el JSON de metadatos una vez el ZIP está en disco y fija la caducidad a {@code ttl}
+     * desde ahora. {@code filename} es el nombre de descarga; en disco el fichero sigue siendo
+     * {@code id.zip}. El rango de {@code ttl} lo valida {@code CompressionService}.
      */
-    public CompressResponse complete(StoredZip stored, String filename) {
+    public CompressResponse complete(StoredZip stored, String filename, Duration ttl) {
         try {
             Instant createdAt = Instant.now(clock);
             CompressResponse metadata = new CompressResponse(
