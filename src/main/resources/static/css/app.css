@@ -619,7 +619,7 @@ h3 {
   margin: var(--space-5) auto var(--space-6);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: 14.75rem auto;
+  grid-template-rows: 29.75rem auto;
   align-content: start;
   column-gap: var(--space-3);
   row-gap: var(--space-5);
