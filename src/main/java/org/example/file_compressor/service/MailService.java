@@ -1,6 +1,8 @@
 package org.example.file_compressor.service;
 
+import org.example.file_compressor.exception.InvalidUploadException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
@@ -19,10 +21,10 @@ public class MailService {
     public MailService(
             JavaMailSender mailSender,
             @Value("${app.mail.enabled:false}") boolean enabled,
-            @Value("${app.mail.from:noreply@localhost}") String from) {
+            @Value("${app.mail.from:}") String from) {
         this.mailSender = mailSender;
         this.enabled = enabled;
-        this.from = from;
+        this.from = from == null ? "" : from.trim();
     }
 
     public boolean enabled() {
@@ -31,10 +33,15 @@ public class MailService {
 
     /**
      * Envía el enlace personalizado al destinatario. Si el correo está desactivado, no-op.
+     * Fallos de SMTP → {@link InvalidUploadException} (400) con mensaje usable en la UI.
      */
     public void sendTransferLink(String to, String filename, String shareUrl, String expiresAt) {
         if (!enabled) {
             return;
+        }
+        if (from.isBlank()) {
+            throw new InvalidUploadException(
+                    "Falta APP_MAIL_FROM: configura el remitente verificado en Brevo.");
         }
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
@@ -50,6 +57,11 @@ public class MailService {
 
                 Si no esperabas este mensaje, ignóralo.
                 """.formatted(filename, shareUrl, expiresAt));
-        mailSender.send(message);
+        try {
+            mailSender.send(message);
+        } catch (MailException ex) {
+            throw new InvalidUploadException(
+                    "No se pudo enviar el correo. Revisa usuario, SMTP key y remitente en Brevo.");
+        }
     }
 }

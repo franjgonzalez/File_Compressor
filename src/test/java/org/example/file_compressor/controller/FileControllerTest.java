@@ -315,6 +315,21 @@ class FileControllerTest {
     }
 
     @Test
+    void emailShareSurfacesMailFailure() throws Exception {
+        org.mockito.Mockito.doThrow(new org.example.file_compressor.exception.InvalidUploadException(
+                        "No se pudo enviar el correo. Revisa usuario, SMTP key y remitente en Brevo."))
+                .when(mailService).sendTransferLink(anyString(), anyString(), anyString(), anyString());
+
+        mockMvc.perform(multipart("/api/files/compress")
+                        .file(sampleFile())
+                        .param("shareMode", "email")
+                        .param("emails", "ana@ejemplo.com")
+                        .param("maxDownloadsPerPerson", "2"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("correo")));
+    }
+
+    @Test
     void emailShareRejectsUnknownEmail() throws Exception {
         Created created = created(mockMvc.perform(multipart("/api/files/compress")
                         .file(sampleFile())

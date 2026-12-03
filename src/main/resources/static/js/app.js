@@ -525,8 +525,16 @@
     job.setAttribute("aria-busy", "true");
     setError("");
 
+    const controller = new AbortController();
+    // Render + SMTP pueden tardar; si no hay respuesta, la UI no debe quedar colgada.
+    const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+
     try {
-      const response = await fetch("/api/files/compress", { method: "POST", body });
+      const response = await fetch("/api/files/compress", {
+        method: "POST",
+        body,
+        signal: controller.signal,
+      });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "No se pudo crear el envío.");
 
@@ -542,8 +550,13 @@
         block: "start",
       });
     } catch (error) {
-      setError(error.message);
+      if (error.name === "AbortError") {
+        setError("La creación del envío tardó demasiado (posible fallo de correo SMTP). Inténtalo de nuevo o usa el enlace.");
+      } else {
+        setError(error.message);
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       compressing = false;
       compressBtn.removeAttribute("aria-busy");
       compressBtn.textContent = "2. Crear envío";
