@@ -11,9 +11,10 @@ services:
     envVars:
       - key: APP_STORAGE_DIRECTORY
         value: /tmp/storage
-      # Correo con Brevo: APP_MAIL_ENABLED=true + secrets (SMTP key, no contraseña de Gmail).
+      # Correo con Brevo: pon true en el panel si ya tienes SMTP key y remitente.
+      # SPRING_MAIL_USERNAME = login …@smtp-brevo.com (NO el Gmail del remitente).
       - key: APP_MAIL_ENABLED
-        value: "false"
+        value: "true"
       - key: APP_PUBLIC_BASE_URL
         sync: false
       - key: APP_MAIL_FROM
