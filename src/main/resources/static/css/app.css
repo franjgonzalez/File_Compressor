@@ -617,8 +617,8 @@ h3 {
   width: min(76rem, calc(100% - 2rem));
   margin: var(--space-3) auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(17rem, 0.9fr);
-  grid-template-rows: minmax(0, 1.7fr) minmax(7.25rem, 0.72fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(14.75rem, 0.8fr) minmax(0, 1.2fr);
   gap: var(--space-3);
 }
 
@@ -627,13 +627,13 @@ h3 {
 }
 
 .workspace .files {
-  grid-column: 1;
-  grid-row: 1 / -1;
+  grid-column: 1 / -1;
+  grid-row: 1;
 }
 
 .workspace .options {
-  grid-column: 2;
-  grid-row: 1;
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -676,7 +676,7 @@ h3 {
   flex: 1 1 auto;
   align-content: center;
   gap: var(--space-1);
-  min-height: 4.75rem;
+  min-height: 3.5rem;
   padding: var(--space-3);
 }
 
@@ -686,8 +686,8 @@ h3 {
 }
 
 .workspace .file-scroll {
-  flex: 0 1 auto;
-  max-height: 42%;
+  flex: 0 0 auto;
+  max-height: 5.5rem;
   min-height: 0;
   overflow: auto;
 }
