@@ -214,7 +214,7 @@ No uses contraseñas de aplicación de Gmail. Este proyecto usa [Brevo](https://
 |----------|--------|
 | `APP_MAIL_ENABLED` | `true` |
 | `APP_MAIL_FROM` | el remitente verificado en Brevo |
-| `APP_PUBLIC_BASE_URL` | tu URL pública (p. ej. `https://file-compressor-nx59.onrender.com`) |
+| `APP_PUBLIC_BASE_URL` | `https://franjgonzalez.dev/file-compressor` |
 | `BREVO_API_KEY` | la API key HTTP de Brevo |
 
 Comprueba `GET /api/mail/status`: debe mostrar `"transport":"brevo-api"` y `"apiKeyConfigured":true`.
@@ -235,7 +235,7 @@ En Spring Boot 4 el starter de prueba HTTP es `spring-boot-starter-webmvc-test`.
 
 ## Demo público
 
-La demo corre en un Web Service gratuito de Render. La URL es la que muestra el panel al crear el servicio; con el nombre `file-compressor` queda en `https://file-compressor.onrender.com` si ese subdominio está libre.
+La demo corre en un Web Service gratuito de Render. La URL pública es `https://franjgonzalez.dev/file-compressor`: Cloudflare reenvía ese prefijo al servicio y `PublicPrefixForwardFilter` lo recorta. La URL directa de Render sigue respondiendo.
 
 No es un SLA. El plan Free no pide tarjeta: si se agotan las horas o el ancho de banda incluidos y no hay método de pago, Render suspende el servicio. No añadas una tarjeta a la cuenta.
 

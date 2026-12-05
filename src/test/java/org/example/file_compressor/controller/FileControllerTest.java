@@ -136,6 +136,26 @@ class FileControllerTest {
     }
 
     @Test
+    void publicPrefixForwardsToTheRealRoute() throws Exception {
+        mockMvc.perform(get("/file-compressor"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/"));
+        mockMvc.perform(get("/file-compressor/"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/"));
+        mockMvc.perform(get("/file-compressor/css/app.css"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/css/app.css"));
+        mockMvc.perform(get("/file-compressor/api/mail/status"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/api/mail/status"));
+        String id = UUID.randomUUID().toString();
+        mockMvc.perform(get("/file-compressor/d/" + id))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/d/" + id));
+    }
+
+    @Test
     void mailStatusReflectsConfiguration() throws Exception {
         when(mailService.enabled()).thenReturn(true);
         when(mailService.transport()).thenReturn("brevo-api");

@@ -50,7 +50,7 @@
   }
 
   function transferId() {
-    const match = window.location.pathname.match(/^\/d\/([^/]+)\/?$/);
+    const match = window.location.pathname.match(/\/d\/([^/]+)\/?$/);
     return match ? decodeURIComponent(match[1]) : "";
   }
 
@@ -77,7 +77,7 @@
   }
 
   async function unlock(body) {
-    const response = await fetch(`/api/files/${transferIdValue}/access`, {
+    const response = await fetch(`/file-compressor/api/files/${transferIdValue}/access`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -90,7 +90,7 @@
   }
 
   async function loadContents() {
-    const response = await fetch(`/api/files/${transferIdValue}/entries`, {
+    const response = await fetch(`/file-compressor/api/files/${transferIdValue}/entries`, {
       headers: { "X-Recipient-Token": recipientToken },
     });
     const payload = await response.json().catch(() => ({}));
@@ -175,7 +175,7 @@
 
   downloadBtn.addEventListener("click", async () => {
     try {
-      const response = await fetch(`/api/files/${transferIdValue}`, {
+      const response = await fetch(`/file-compressor/api/files/${transferIdValue}`, {
         headers: { "X-Recipient-Token": recipientToken },
       });
       if (!response.ok) {
@@ -207,7 +207,7 @@
     }
 
     try {
-      const response = await fetch(`/api/files/${transferIdValue}/share-info`);
+      const response = await fetch(`/file-compressor/api/files/${transferIdValue}/share-info`);
       const payload = await response.json().catch(() => ({}));
       if (response.status === 410) {
         showFatal("Este enlace ha caducado.");

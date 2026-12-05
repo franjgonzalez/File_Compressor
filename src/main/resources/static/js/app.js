@@ -52,7 +52,7 @@
   }
 
   function shareUrl(id) {
-    return `${window.location.origin}/d/${id}`;
+    return `${window.location.origin}/file-compressor/d/${id}`;
   }
 
   function shareMode() {
@@ -121,7 +121,7 @@
     const alive = [];
     for (const item of items) {
       try {
-        const response = await fetch(`/api/files/${item.id}/share-info`);
+        const response = await fetch(`/file-compressor/api/files/${item.id}/share-info`);
         if (response.status === 404 || response.status === 410) continue;
         alive.push(item);
       } catch {
@@ -210,7 +210,7 @@
     }
     setArchivesError("");
     try {
-      const response = await fetch(`/api/files/${item.id}/entries`, { headers: ownerHeaders(item) });
+      const response = await fetch(`/file-compressor/api/files/${item.id}/entries`, { headers: ownerHeaders(item) });
       const payload = await response.json().catch(() => ({}));
       if (response.status === 404 || response.status === 410) {
         forgetTransfer(item.id);
@@ -247,7 +247,7 @@
   async function downloadAsOwner(item) {
     setArchivesError("");
     try {
-      const response = await fetch(`/api/files/${item.id}`, { headers: ownerHeaders(item) });
+      const response = await fetch(`/file-compressor/api/files/${item.id}`, { headers: ownerHeaders(item) });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         throw new Error(payload.error || "No se pudo descargar.");
@@ -266,7 +266,7 @@
 
   async function deleteArchive(item) {
     setArchivesError("");
-    const response = await fetch(`/api/files/${item.id}`, {
+    const response = await fetch(`/file-compressor/api/files/${item.id}`, {
       method: "DELETE",
       headers: ownerHeaders(item),
     });
@@ -405,7 +405,7 @@
 
   async function loadMailStatus() {
     try {
-      const response = await fetch("/api/mail/status");
+      const response = await fetch("/file-compressor/api/mail/status");
       const payload = await response.json().catch(() => ({}));
       mailEnabled = Boolean(payload.enabled);
     } catch {
@@ -530,7 +530,7 @@
     const timeoutId = window.setTimeout(() => controller.abort(), 60000);
 
     try {
-      const response = await fetch("/api/files/compress", {
+      const response = await fetch("/file-compressor/api/files/compress", {
         method: "POST",
         body,
         signal: controller.signal,
